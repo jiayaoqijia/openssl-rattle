@@ -7,7 +7,7 @@ has the details.
 
 ## What is proved
 
-**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the five in `test`
+**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the seven in `test`
 and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races between
 threads.
 
@@ -19,13 +19,20 @@ threads.
 comes in one piece or in many. They also never panic, and always end. [`Fips.antt`](crypto/sha256/specs/Fips.antt) is
 the standard as the proof reads it.
 
+**SHA-512, SHA-384, SHA-512/224 and SHA-512/256 do too**, with their own [`Fips.antt`](crypto/sha512/specs/Fips.antt).
+
+**HMAC with SHA-224, SHA-256, SHA-384 and SHA-512 computes what FIPS 198-1 defines**, for every key and every text. Its
+[`Fips.antt`](crypto/hmac_sha2/specs/Fips.antt) says what HMAC is for any hash, and the contracts fill in the proved ones.
+Comparing a MAC with the one that came with a message is left to the caller, and has to take the same time wherever they
+differ.
+
 A program of yours that uses these crates needs its own build, and gets its own proof.
 
 ## What is not proved
 
 | Question | What there is instead |
 |:--|:--|
-| Are the results right, outside `crypto/sha256`? | OpenSSL's own vectors, 3,964 of them |
+| Are the results right, outside the three proved crates? | OpenSSL's own vectors, 3,964 of them |
 | Can those other crates panic? A panic is defined behaviour | Nothing beyond the tests |
 | Does anything take the same time for every key? | Nothing is proved or measured. [This table](README.md#security) says what the source does. Removing CBC padding depends on the data |
 | Are keys erased after use? | They are not |

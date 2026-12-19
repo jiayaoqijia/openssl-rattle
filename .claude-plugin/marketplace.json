@@ -4,12 +4,12 @@
     "name": "jiayaoqijia",
     "url": "https://github.com/jiayaoqijia"
   },
-  "description": "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with a SHA-256 and SHA-224 proved against FIPS 180-4.",
+  "description": "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2 and HMAC proved against FIPS 180-4 and FIPS 198-1.",
   "plugins": [
     {
       "name": "openssl-rattle",
       "source": "./",
-      "description": "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with a SHA-256 and SHA-224 proved against FIPS 180-4."
+      "description": "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2 and HMAC proved against FIPS 180-4 and FIPS 198-1."
     }
   ]
 }

@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "hmac_sha2_test",
+    deps = [
+        "@rattle//library/std",
+        "//crypto/evp/md:evp_md",
+        "//crypto/hmac:hmac",
+        "//crypto/hmac_sha2:hmac_sha2",
+        "//test/testutil:testutil",
+    ],
+)

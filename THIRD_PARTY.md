@@ -9,10 +9,10 @@ Copyright The OpenSSL Project Authors, under the [Apache License 2.0](licenses/o
 
 | Files | Follow |
 |:--|:--|
-| `crypto/sha`, `crypto/sha256/src` | `crypto/sha`, and `include/crypto/md32_common.h` |
+| `crypto/sha`, `crypto/sha256/src`, `crypto/sha512/src` | `crypto/sha`, and `include/crypto/md32_common.h` |
 | `crypto/aes` | `crypto/aes/aes_core.c`, the half for `OPENSSL_AES_CONST_TIME` |
 | `crypto/modes` | `crypto/modes` |
-| `crypto/cmac`, `crypto/hmac` | `crypto/cmac/cmac.c`, `crypto/hmac/hmac.c` |
+| `crypto/cmac`, `crypto/hmac`, `crypto/hmac_sha2/src` | `crypto/cmac/cmac.c`, `crypto/hmac/hmac.c` |
 | `crypto/evp` | `crypto/evp`, and `providers/implementations/ciphers` |
 | `providers/implementations` | `providers/implementations/macs` and `providers/implementations/kdfs` |
 
@@ -28,8 +28,9 @@ The test vectors in `test/recipes/30-test_evp_data` are OpenSSL's files, unchang
 
 ## Standards
 
-`crypto/sha256/specs/Fips.antt` was written from [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final), which
-is in the public domain in the United States.
+`crypto/sha256/specs/Fips.antt` and `crypto/sha512/specs/Fips.antt` were written from
+[FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final), and `crypto/hmac_sha2/specs/Fips.antt` from
+[FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final). Both are in the public domain in the United States.
 
 ## Needed to build
 
