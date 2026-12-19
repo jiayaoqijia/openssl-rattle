@@ -195,8 +195,10 @@ flowchart LR
 **Others did this too.** [martinshane/rattle-sha256](https://github.com/martinshane/rattle-sha256) is a SHA-256 in
 Rattle that is proved against its own statement of FIPS 180-4, also for messages in pieces.
 [quantumkets385/rattle-sha256sum](https://github.com/quantumkets385/rattle-sha256sum) is a `sha256sum` that is proved
-memory safe, and tested for its digests. What this repository adds is OpenSSL's interface, and the rest of its symmetric
-cryptography.
+memory safe, and tested for its digests.
+[apenugon/rattle-seeds](https://github.com/apenugon/rattle-seeds/tree/4e7ee0d92c29f66f9c19b4340a8e11a98b28b30d) has SHA-256, SHA-384, SHA-512, HMAC and
+HKDF among 42 small libraries. Its contracts define the steps of SHA-256, and for a whole digest they promise the
+length. What this repository adds is OpenSSL's interface, and the rest of its symmetric cryptography.
 
 ### Everything else
 
