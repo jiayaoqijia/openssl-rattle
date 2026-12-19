@@ -91,7 +91,18 @@ bazel run //example
 sh test/run.sh
 ```
 
-The first build also checks the proofs of Rattle's standard library, and took 29 minutes on 8 cores.
+The first build also checks the proofs of Rattle's standard library. It took 29 minutes on a machine with 8 cores (Xeon,
+2.2 GHz) and 32 GiB of memory. Every proof was accepted if it ends with exit status 0. The other two commands print:
+
+```
+every digest is right
+
+digest_test: 74 passed, 0 failed, 0 skipped
+cipher_test: 3206 passed, 0 failed, 1 skipped
+mac_test: 70 passed, 0 failed, 10 skipped
+kdf_test: 614 passed, 0 failed, 17 skipped
+sha256_test: 307 passed, 0 failed, 0 skipped
+```
 
 ### Without Rattle
 
@@ -131,10 +142,25 @@ rattle_binary(
 
 ## What is proved
 
-| Code | No undefined behaviour | Never panics, always ends | Computes what the standard says |
-|:--|:-:|:-:|:-:|
-| [`crypto/sha256`](crypto/sha256): SHA-256 and SHA-224 | Proved | Proved | Proved |
-| Everything else | Proved | No claim | Tested |
+Rattle and its proof checker AnTT check each "proved" here on every build. "Tested" counts OpenSSL's own test cases
+that pass.
+
+| Component | No undefined behaviour | Never panics, always ends | Right results | Caveats |
+|:--|:-:|:-:|:-:|:--|
+| [SHA-256, SHA-224](crypto/sha256) | Proved | Proved | Proved against FIPS 180-4 | Specification, Timing, Erasure |
+| [Other hashes](crypto/evp/md) | Proved | No claim | Tested: 74 | Timing, Erasure |
+| [AES and its modes](crypto/evp/cipher) | Proved | No claim | Tested: 3,206 | Timing, Erasure, Padding, Early output |
+| [HMAC](crypto/hmac), [CMAC](crypto/cmac), [GMAC, KMAC](providers/implementations/macs) | Proved | No claim | Tested: 70 | Timing, Erasure |
+| [HKDF, TLS 1.3's KDF, PBKDF2](providers/implementations/kdfs) | Proved | No claim | Tested: 614 | Timing, Erasure |
+
+- **Specification**: the proof is about the standard as [`Fips.antt`](crypto/sha256/specs/Fips.antt) states it. If that
+  file is wrong, the proof is of the wrong thing.
+- **Timing**: nothing is proved or measured. [Security](#security) says what the source does.
+- **Erasure**: keys and messages stay in memory after use.
+- **Padding**: when CBC removes its padding, the time depends on the decrypted data, as in OpenSSL. Authenticate the
+  ciphertext before you decrypt it.
+- **Early output**: GCM hands out decrypted data before `EVP_CipherFinal_ex` checks the tag, as in OpenSSL. Use none of
+  it until that call returns 1.
 
 ### SHA-256
 
@@ -225,6 +251,19 @@ Memory safety came for free, and correctness did not. Lines, without comments an
 join CBC and HMAC, and the assembly for each processor. GCM can't make up its own IV, since there are no random
 numbers.
 
+### Differences from OpenSSL's interface
+
+The functions keep OpenSSL's names, and most return 1 or 0 as they do in C. But it isn't a drop-in replacement:
+
+- **There is no C interface.** It can be called from Rattle, and the ported crates also from Rust.
+- **A slice stands for a pointer and a length**, and an empty one for `NULL`.
+- **A context is a plain value.** Nothing has to be freed.
+- **Calls that pass `NULL` or a control code in C have their own names**, such as `EVP_CipherUpdateAAD`,
+  `EVP_CipherInit_reuse` and `EVP_CIPHER_CTX_set_tag`.
+- **There is no error queue**, and no `OSSL_PARAM`, provider or engine to load. `EVP_get_cipherbyname` and
+  `EVP_get_digestbyname` find an algorithm.
+- **The proved `SHA256` returns the digest** instead of writing it through a pointer.
+
 ## Design
 
 Each crate stands where OpenSSL has its code, and uses the same ones below it. An arrow goes from a crate to one that
@@ -281,8 +320,14 @@ with programs that Rattle has verified:
 | `sha256_test` | 307 | 0 | 0 |
 
 A case is skipped if its algorithm isn't ported. `sha256_test` also compares the proved SHA-256 with the port of
-`sha256.c` for every length up to 300 bytes. Four bugs were planted in the proved code, one at a time, and the build
-refused each.
+`sha256.c` for every length up to 300 bytes.
+
+Four bugs were planted in [the proved code](crypto/sha256/src/lib.rt), one at a time, and the build refused each: a
+rotation by 23 instead of 22, one wrong digit in the last constant, one block of padding after 56 bytes where two are
+needed, and a length in bytes instead of bits.
+
+**There is no benchmark.** The code is portable and uses no AES or SHA instructions, and GHASH works bit by bit, so
+expect it to be slower than OpenSSL's assembly.
 
 ## Security
 
@@ -290,10 +335,18 @@ Nobody has audited this code. If you think that you have found a security bug, p
 [privately](https://github.com/jiayaoqijia/openssl-rattle/security/advisories/new), and not in a public issue.
 [SECURITY.md](SECURITY.md) says what counts as one. A contract that is proved but says the wrong thing does.
 
-- **Side channels are not proved.** The AES and GHASH code uses no table and no branch that depends on a key or on data,
-  as OpenSSL's constant-time C code does. But no proof covers that, and nobody has checked the machine code.
-- **Keys stay in memory.** Don't count on their being erased after use.
-- **Old algorithms are here for compatibility.** SHA-1 and ECB are unsafe for most uses.
+**Nothing is proved about side channels.** This is what the source does. Nobody has measured it or checked the machine
+code, where a compiler can add a branch:
+
+| Part | In the source, branches and memory accesses depend on |
+|:--|:--|
+| AES and its modes, with GHASH | Lengths, and not on keys or data. There is no lookup table. XTS refuses a key with two equal halves |
+| Comparing tags | Their length, and then the result |
+| Removing CBC padding | **The decrypted data** |
+| Unwrapping a key | Whether the check passes, and with padding the length of the key |
+| Hashes, MACs and key derivation | Lengths and public settings, such as the number of rounds |
+
+SHA-1 and ECB are here for compatibility, and are unsafe for most uses.
 
 Report bugs in OpenSSL itself to [OpenSSL](https://openssl-library.org/policies/general/security-policy/).
 
@@ -329,7 +382,8 @@ No. It is for research. Use OpenSSL or another library that is maintained and au
 
 ### Can it replace `libcrypto`?
 
-No. It has no C interface, and covers a small part of OpenSSL.
+No. It has no C interface, and covers a small part of OpenSSL. [These](#differences-from-openssls-interface) are the
+differences.
 
 ### Does it have post-quantum algorithms?
 
