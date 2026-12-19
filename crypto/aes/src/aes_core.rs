@@ -1,5 +1,6 @@
 // Copyright The OpenSSL Project Authors. All Rights Reserved.
 // Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
 //
 // Port of crypto/aes/aes_core.c, the OPENSSL_AES_CONST_TIME half. The state
 // is two 64-bit words of two columns each, loaded little-endian, and the

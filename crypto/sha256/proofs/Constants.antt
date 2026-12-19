@@ -1,5 +1,5 @@
--- Copyright The OpenSSL Project Authors. All Rights Reserved.
--- Licensed under the Apache License 2.0 (the "License").
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
 
 -- Checks of the spec itself. Its constants are the digits of the roots that FIPS 180-4 names, its
 -- padding solves the standard's equation, and it gives the standard's example digests.

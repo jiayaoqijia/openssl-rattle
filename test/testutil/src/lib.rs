@@ -1,5 +1,6 @@
 // Copyright The OpenSSL Project Authors. All Rights Reserved.
 // Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
 //
 // What the test programs share: a reader for the stanza files of
 // test/recipes/30-test_evp_data (after test/testutil/stanza.c and the

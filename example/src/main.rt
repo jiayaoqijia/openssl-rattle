@@ -1,0 +1,26 @@
+// Copyright 2026 The openssl-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Hashes a message, and proves something about a function that does.
+
+ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
+
+use sha256::SHA256;
+
+/// Whether the data has this digest. The contract names only FIPS 180-4's SHA-256.
+#[total]
+pub fn is_intact(data: &[u8], digest: &[u8; 32]) -> bool
+    ensures yes { result ≡ true → fips_sha256 data.now ≡ digest.now }
+    ensures no { result ≡ false → fips_sha256 data.now ≢ digest.now }
+{
+    SHA256(data) == *digest
+}
+
+#[unconfined]
+fn main() {
+    let digest = SHA256(b"abc");
+    assert!(digest[0] == 0xba && digest[31] == 0xad);
+    assert!(is_intact(b"abc", &digest));
+    assert!(!is_intact(b"abd", &digest));
+    println!("every digest is right");
+}

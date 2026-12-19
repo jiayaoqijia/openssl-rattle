@@ -1,5 +1,6 @@
 // Copyright The OpenSSL Project Authors. All Rights Reserved.
 // Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
 //
 // Port of crypto/evp/digest.c: the EVP_MD layer. It lives in a crate of its
 // own, below crypto/evp, so that HMAC, the KDFs and RSA can use it without

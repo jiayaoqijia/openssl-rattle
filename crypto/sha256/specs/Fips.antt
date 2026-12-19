@@ -1,5 +1,5 @@
--- Copyright The OpenSSL Project Authors. All Rights Reserved.
--- Licensed under the Apache License 2.0 (the "License").
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
 
 -- SHA-256 and SHA-224, as FIPS 180-4 defines them. The section numbers are that document's.
 --

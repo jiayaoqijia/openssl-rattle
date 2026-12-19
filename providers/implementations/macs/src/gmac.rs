@@ -1,5 +1,6 @@
 // Copyright The OpenSSL Project Authors. All Rights Reserved.
 // Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
 //
 // Port of providers/implementations/macs/gmac_prov.c: the tag of a GCM
 // message that is all additional data. Functions return 1, or 0 on failure.

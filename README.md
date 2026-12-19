@@ -1,0 +1,350 @@
+<h1 align="center">openssl-rattle</h1>
+
+<p align="center">
+  <strong>OpenSSL's symmetric cryptography, rewritten in a language with proofs</strong>
+  <br />
+  A port of parts of <a href="https://github.com/openssl/openssl">OpenSSL</a> to <a href="https://github.com/anthropics/rattle">Rattle</a>
+</p>
+
+<p align="center">
+  <a href="#what-is-proved"><img src="https://img.shields.io/badge/proofs-machine--checked-brightgreen" alt="proofs: machine-checked" /></a>
+  <img src="https://img.shields.io/badge/memory%20safety-proved-brightgreen" alt="memory safety: proved" />
+  <img src="https://img.shields.io/badge/SHA--256-proved%20against%20FIPS%20180--4-brightgreen" alt="SHA-256: proved against FIPS 180-4" />
+  <a href="#tests"><img src="https://img.shields.io/badge/tests-4%2C271%20passed-blue" alt="tests: 4,271 passed" /></a>
+  <a href="#security"><img src="https://img.shields.io/badge/status-research%2C%20unaudited-orange" alt="status: research, unaudited" /></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56"><img src="https://img.shields.io/badge/Rattle-3237c1496-blue?logo=anthropic&amp;logoColor=white" alt="Rattle: 3237c1496" /></a>
+  <a href="https://github.com/openssl/openssl"><img src="https://img.shields.io/badge/port%20of-OpenSSL-dea584?logo=c&amp;logoColor=white" alt="port of: OpenSSL" /></a>
+  <img src="https://img.shields.io/badge/platform-x86--64%20Linux-555555?logo=linux&amp;logoColor=white" alt="platform: x86-64 Linux" />
+  <a href="#use-it-with-an-ai-model"><img src="https://img.shields.io/badge/AI%20skill-included-d97757?logo=claude&amp;logoColor=white" alt="AI skill: included" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-a42e2b?logo=gnu&amp;logoColor=white" alt="license: GPL-3.0" /></a>
+</p>
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> &middot;
+  <a href="#what-is-proved">What is proved</a> &middot;
+  <a href="#coverage">Coverage</a> &middot;
+  <a href="#design">Design</a> &middot;
+  <a href="#tests">Tests</a> &middot;
+  <a href="#security">Security</a> &middot;
+  <a href="#use-it-with-an-ai-model">AI skill</a> &middot;
+  <a href="#faq">FAQ</a>
+</p>
+
+---
+
+> [!WARNING]
+> **This is a research project. Don't protect real data with it.** Rattle is itself a research preview, nobody has
+> audited this code for security, and the proofs say nothing about timing attacks. This isn't an OpenSSL release, and
+> the OpenSSL project has no part in it.
+
+The port keeps OpenSSL's structure, its names and its test vectors, so that you can read it beside the C code. The
+build proves that all of it is free of undefined behaviour, such as reading past the end of a buffer or using freed
+memory. SHA-256 and SHA-224 go further: they are proved to compute what the standard defines.
+
+```rust
+use sha256::SHA256;
+
+let digest = SHA256(b"abc");  // proved to be the digest that FIPS 180-4 defines
+```
+
+## Features
+
+- **Hashes**: SHA-1, SHA-2, SHA-3 and SHAKE.
+- **Ciphers**: AES with 128, 192 and 256 bits, in nine [modes](#coverage), among them GCM, CCM and XTS.
+- **MACs and key derivation**: HMAC, CMAC, GMAC, KMAC, HKDF, the KDF of TLS 1.3 and PBKDF2.
+- **No `unsafe` and no foreign code**: no C and no assembly.
+- **OpenSSL's own vectors**: 3,964 of them pass, and 28 that need other algorithms are skipped.
+
+## Quickstart
+
+You need x86-64 Linux with AVX2, gcc, Python 3 and [Bazelisk](https://bazel.build/install/bazelisk), installed as
+`bazel`. Rattle has no package manager and no binary release, so build its compiler from source first. That takes four
+to six hours, needs [rustup](https://rustup.rs) and 32 GiB of memory, and has to be done once. Rattle's
+[README](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source)
+says more.
+
+```bash
+# Rattle, at the commit that this repository is proved with
+git clone https://github.com/anthropics/rattle.git
+git -C rattle checkout 3237c1496
+(cd rattle/antt && rustup target add x86_64-unknown-linux-musl)
+(cd rattle/rattle && ./bootstrap.sh)
+
+# This repository, beside it
+git clone https://github.com/jiayaoqijia/openssl-rattle.git
+cd openssl-rattle
+```
+
+Then check every proof, and run the tests:
+
+```bash
+bazel build //...
+bazel run //example
+sh test/run.sh
+```
+
+The first build also checks the proofs of Rattle's standard library, and took 29 minutes on 8 cores.
+
+### Without Rattle
+
+All but the proved SHA-256 is also ordinary Rust, which you can build and test in a minute on any computer, though
+without the proofs:
+
+```bash
+cargo build --release
+sh test/run.sh target/release
+```
+
+### In your own project
+
+Add both modules to your `MODULE.bazel`, with the paths of your checkouts:
+
+```starlark
+bazel_dep(name = "rattle")
+local_path_override(module_name = "rattle", path = "../rattle/rattle")
+
+bazel_dep(name = "openssl_rattle")
+local_path_override(module_name = "openssl_rattle", path = "../openssl-rattle")
+```
+
+and depend on the library in your `BUILD.bazel`:
+
+```starlark
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "app",
+    deps = [
+        "@rattle//library/std",
+        "@openssl_rattle//crypto/sha256",
+    ],
+)
+```
+
+## What is proved
+
+| Code | No undefined behaviour | Never panics, always ends | Computes what the standard says |
+|:--|:-:|:-:|:-:|
+| [`crypto/sha256`](crypto/sha256): SHA-256 and SHA-224 | Proved | Proved | Proved |
+| Everything else | Proved | No claim | Tested |
+
+### SHA-256
+
+[`crypto/sha256/specs/Fips.antt`](crypto/sha256/specs/Fips.antt) is FIPS 180-4 in 158 lines, with the section numbers
+of the standard. The contracts in [`crypto/sha256/src/lib.rt`](crypto/sha256/src/lib.rt) name nothing else:
+
+```rust
+pub fn SHA256(data: &[u8]) -> [u8; 32]
+    ensures { result ≡ specs.sha256 «data».now }
+```
+
+The interface with `SHA256_Init`, `SHA256_Update` and `SHA256_Final` has the same promise, however the message is cut
+into pieces. The proof also checks the 64 constants against the cube roots of the first 64 primes, as the standard
+defines them.
+
+```mermaid
+flowchart LR
+    src["<b>crypto/sha256/src</b><br/>code with contracts"] --> rattle["<b>rattle</b><br/>the compiler"]
+    specs["<b>crypto/sha256/specs</b><br/>FIPS 180-4 in AnTT"] --> rattle
+    rattle --> goals["proof goals"]
+    goals --> antt{"<b>AnTT</b><br/>the proof checker"}
+    proofs["<b>crypto/sha256/proofs</b><br/>answers to the goals"] --> antt
+    antt -- "each goal is proved" --> exe["x86-64 executable"]
+    antt -- "a goal is open" --> stop["no executable"]
+    classDef good fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
+    classDef bad fill:#ffe3e3,stroke:#c92a2a,color:#1b1b1b
+    class exe good
+    class stop bad
+```
+
+### Everything else
+
+These files have no contracts. The build proves that they have no undefined behaviour, whatever the input. A wrong index
+or an overflow would end the program instead of reading or writing memory that it shouldn't. Whether the results are
+right is only tested.
+
+### What the proofs rest on
+
+> [!NOTE]
+> Formal verification is never absolute. It moves the trust from the code to a smaller set of things.
+
+- **The contracts.** A proof shows that the code does what they say, not that they say what you want. They are the
+  part to review: [`Fips.antt`](crypto/sha256/specs/Fips.antt), and the ones in [`lib.rt`](crypto/sha256/src/lib.rt).
+- **Rattle.** The proof is as good as AnTT's checker, the front end that reads the source, the contracts of the
+  standard library, and the model of the processor and of Linux. Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
+  lists these, with the holes that are known.
+- **The whole program.** Rattle gives its guarantee to an executable, and the contracts of a library hold in one that
+  it has verified. [`test/sha256_test`](test/sha256_test) is such a program.
+
+The proofs say nothing about how long a call takes, how much memory it uses or what can be learnt from its timing. A
+program can still end because it has no stack or heap left.
+
+## Coverage
+
+| OpenSSL | Here | Ported |
+|:--|:--|:--|
+| `crypto/sha` | [`crypto/sha`](crypto/sha) | SHA-1, SHA-224 to SHA-512, SHA-256/192, SHA-512/224, SHA-512/256, SHA3-224 to SHA3-512, SHAKE128, SHAKE256 |
+| `crypto/sha/sha256.c` | [`crypto/sha256`](crypto/sha256) | SHA-224 and SHA-256, with proofs |
+| `crypto/aes` | [`crypto/aes`](crypto/aes) | The block cipher and its key schedule |
+| `crypto/modes` | [`crypto/modes`](crypto/modes) | CBC, CFB, OFB, CTR, GCM, CCM, XTS, key wrap with and without padding |
+| `crypto/cmac` | [`crypto/cmac`](crypto/cmac) | CMAC |
+| `crypto/hmac` | [`crypto/hmac`](crypto/hmac) | HMAC |
+| `crypto/evp/digest.c` | [`crypto/evp/md`](crypto/evp/md) | Hashes by name, as with `EVP_MD` |
+| `crypto/evp`, the ciphers | [`crypto/evp/cipher`](crypto/evp/cipher) | Ciphers by name, as with `EVP_CIPHER_CTX` |
+| `providers/implementations/macs` | [`providers/implementations/macs`](providers/implementations/macs) | GMAC, KMAC |
+| `providers/implementations/kdfs` | [`providers/implementations/kdfs`](providers/implementations/kdfs) | HKDF, the KDF of TLS 1.3, PBKDF2 |
+
+**Not ported:** TLS, certificates, public keys, random numbers, AES with CTS, OCB, SIV and GCM-SIV, the ciphers that
+join CBC and HMAC, and the assembly for each processor. GCM can't make up its own IV, since there are no random
+numbers.
+
+## Design
+
+Each crate stands where OpenSSL has its code, and uses the same ones below it. An arrow goes from a crate to one that
+uses it. Nothing uses the proved SHA-256 yet, except the test that compares it with the port.
+
+```mermaid
+flowchart LR
+    subgraph crypto
+        sha["crypto/sha<br/>SHA-1, SHA-2, SHA-3"] --> md["crypto/evp/md<br/>hashes by name"]
+        md --> hmac["crypto/hmac"]
+        aes["crypto/aes"] --> modes["crypto/modes<br/>GCM, CCM, XTS, ..."]
+        aes --> cipher["crypto/evp/cipher<br/>ciphers by name"]
+        modes --> cipher
+        modes --> cmac["crypto/cmac"]
+        cipher --> cmac
+        sha256["crypto/sha256<br/>SHA-256 and SHA-224"]
+    end
+    subgraph providers
+        macs["macs<br/>GMAC, KMAC"]
+        kdfs["kdfs<br/>HKDF, TLS 1.3, PBKDF2"]
+    end
+    md --> macs
+    cipher --> macs
+    md --> kdfs
+    hmac --> kdfs
+    classDef proved fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
+    classDef safe fill:#d0ebff,stroke:#1971c2,color:#1b1b1b
+    class sha256 proved
+    class sha,md,hmac,aes,modes,cipher,cmac,macs,kdfs safe
+```
+
+Green is proved against the standard, and blue is proved to have no undefined behaviour.
+
+| Folder | Contents |
+|:--|:--|
+| [`crypto`](crypto), [`providers`](providers) | The port, in OpenSSL's folders |
+| [`crypto/sha256`](crypto/sha256) | The proved SHA-256, with its `specs` and `proofs` |
+| [`test`](test) | The test programs, and OpenSSL's vectors in `test/recipes` |
+| [`example`](example) | A small program with a contract and its proof, to start from |
+| [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
+
+## Tests
+
+`sh test/run.sh` runs OpenSSL's own vectors, from [`test/recipes/30-test_evp_data`](test/recipes/30-test_evp_data),
+with programs that Rattle has verified:
+
+| Program | Passed | Failed | Skipped |
+|:--|--:|--:|--:|
+| `digest_test` | 74 | 0 | 0 |
+| `cipher_test` | 3,206 | 0 | 1 |
+| `mac_test` | 70 | 0 | 10 |
+| `kdf_test` | 614 | 0 | 17 |
+| `sha256_test` | 307 | 0 | 0 |
+
+A case is skipped if its algorithm isn't ported. `sha256_test` also compares the proved SHA-256 with the port of
+`sha256.c` for every length up to 300 bytes. Four bugs were planted in the proved code, one at a time, and the build
+refused each.
+
+## Security
+
+Nobody has audited this code. If you think that you have found a security bug, please report it
+[privately](https://github.com/jiayaoqijia/openssl-rattle/security/advisories/new), and not in a public issue.
+[SECURITY.md](SECURITY.md) says what counts as one. A contract that is proved but says the wrong thing does.
+
+- **Side channels are not proved.** The AES and GHASH code uses no table and no branch that depends on a key or on data,
+  as OpenSSL's constant-time C code does. But no proof covers that, and nobody has checked the machine code.
+- **Keys stay in memory.** Don't count on their being erased after use.
+- **Old algorithms are here for compatibility.** SHA-1 and ECB are unsafe for most uses.
+
+Report bugs in OpenSSL itself to [OpenSSL](https://openssl-library.org/policies/general/security-policy/).
+
+## Use it with an AI model
+
+[`skills/openssl-rattle`](skills/openssl-rattle/SKILL.md) is a skill for Claude Code and other tools that read [Agent
+Skills](https://agentskills.io). It tells the model how to add the proved SHA-256 to a project, what it promises, and
+which parts are only tested. In Claude Code:
+
+```
+/plugin marketplace add jiayaoqijia/openssl-rattle
+/plugin install openssl-rattle@openssl-rattle
+```
+
+Or copy the folder into your tool's folder of skills:
+
+```bash
+cp -r skills/openssl-rattle ~/.claude/skills/
+```
+
+Then ask for what you need, for example:
+
+> Check the SHA-256 of this download, and prove that a wrong digest is refused.
+
+Rattle's own [two skills](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/skills)
+help with the language and its proofs, so install them too.
+
+## FAQ
+
+### Is it ready for production?
+
+No. It is for research. Use OpenSSL or another library that is maintained and audited.
+
+### Can it replace `libcrypto`?
+
+No. It has no C interface, and covers a small part of OpenSSL.
+
+### Can I use it from Rust?
+
+The ported crates are ordinary Rust as well, so Cargo can build them, but they aren't published and come without the
+proofs. The proved SHA-256 needs Rattle.
+
+### Why are there two SHA-256s?
+
+`crypto/sha/src/sha256.rs` is the port of the C code, which the other crates use. `crypto/sha256` is the one with
+proofs, and the tests compare the two.
+
+### Do I have to read the proofs?
+
+No. Each build checks them, and refuses a proof with a hole or with an axiom that the build file doesn't list. None
+is listed here. Read `Fips.antt` beside the standard.
+
+### How can I help?
+
+Proving another part against its standard is the most useful step. SHA-512 is close to what is here, and HMAC needs
+little more than its hash.
+
+### Why is there no CI badge?
+
+There is no CI. Checking the proofs needs a large machine, so each version is built and tested on a Linux machine
+before it is pushed.
+
+## Contributing
+
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what a change needs.
+
+## License and credits
+
+openssl-rattle is free software under the [GNU General Public License, version 3](LICENSE). You may use, study, change
+and share it. If you distribute a program that contains it, that program has to be under a compatible license, with
+its source.
+
+It is a modified port of parts of [OpenSSL](https://github.com/openssl/openssl), copyright The OpenSSL Project
+Authors, which is under the [Apache License 2.0](licenses/openssl/LICENSE). The test vectors are OpenSSL's, unchanged.
+Those terms still hold for that code, and each file that derives from it says so. OpenSSL is a trademark of its owner,
+and is named here only to say where the code comes from.
+
+The layout of this page follows [mlkem-native](https://github.com/pq-code-package/mlkem-native) and
+[ETH2030](https://github.com/alt-research/eth2030).

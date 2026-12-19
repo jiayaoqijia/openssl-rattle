@@ -1,5 +1,6 @@
 // Copyright The OpenSSL Project Authors. All Rights Reserved.
 // Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
 //
 // Runs the proved SHA-256 over evpmd_sha.txt, and compares it with the port of
 // crypto/sha/sha256.c on every length up to 300 bytes, cut at every place.

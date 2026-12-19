@@ -1,5 +1,6 @@
 // Copyright The OpenSSL Project Authors. All Rights Reserved.
 // Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
 //
 // Port of crypto/modes/xts128.c (IEEE Std 1619). The tweak is two 64-bit
 // words, loaded little-endian.

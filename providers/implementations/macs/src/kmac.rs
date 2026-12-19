@@ -1,5 +1,6 @@
 // Copyright The OpenSSL Project Authors. All Rights Reserved.
 // Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
 //
 // Port of providers/implementations/macs/kmac_prov.c (NIST SP 800-185).
 // Functions return 1, or 0 on failure.

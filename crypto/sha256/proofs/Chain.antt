@@ -1,5 +1,5 @@
--- Copyright The OpenSSL Project Authors. All Rights Reserved.
--- Licensed under the Apache License 2.0 (the "License").
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
 
 -- Lemmas on the spec's recursions: the schedule, the rounds and the chain of blocks.
 

@@ -1,5 +1,6 @@
 // Copyright The OpenSSL Project Authors. All Rights Reserved.
 // Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
 //
 // The KDF stanzas of test/evp_test.c for HKDF, TLS13-KDF and PBKDF2, run
 // over evpkdf_hkdf.txt, evpkdf_tls13_kdf.txt and evpkdf_pbkdf2.txt.
