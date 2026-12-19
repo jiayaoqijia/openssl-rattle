@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "sha256_test",
+    deps = [
+        "@rattle//library/std",
+        "//crypto/sha:sha",
+        "//crypto/sha256:sha256",
+        "//test/testutil:testutil",
+    ],
+)
