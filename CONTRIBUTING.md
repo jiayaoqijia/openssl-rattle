@@ -13,7 +13,8 @@ cargo build --release
 sh test/run.sh target/release
 ```
 
-The proved SHA-2 and HMAC, and all verdicts, need Rattle on x86-64 Linux. The [quickstart](README.md#quickstart) says how.
+The proved SHA-2, HMAC and HKDF, and all verdicts, need Rattle on x86-64 Linux. The [quickstart](README.md#quickstart)
+says how.
 
 ## What a change needs
 
@@ -45,7 +46,7 @@ The ported crates have to build with both rustc and Rattle, so they use little o
 ## Commits and pull requests
 
 - Changes to `main` come through pull requests. Force pushes to it are off, and so is deleting it.
-- Start a commit's subject with the part that it changes, such as `hmac: prove HKDF too`.
+- Start a commit's subject with the part that it changes, such as `hmac: prove SHA-3 too`.
 - One change per pull request. A bug fix comes with a test that fails without it.
 
 ## License

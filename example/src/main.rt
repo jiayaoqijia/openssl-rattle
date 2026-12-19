@@ -1,10 +1,14 @@
 // Copyright 2026 The openssl-rattle Authors
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Hashes a message, and proves something about a function that does.
+//! Hashes a message, derives a key, and proves something about the functions that do.
 
 ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
+ghost { from Rattle.hmac_sha2.specs use hmac };
+ghost { from Rattle.hkdf_sha2.specs use hkdf };
+ghost { from text.TextBytes use bytes };
 
+use hkdf_sha2::HKDF_SHA256;
 use sha256::SHA256;
 
 /// Whether the data has this digest. The contract names only FIPS 180-4's SHA-256.
@@ -16,6 +20,16 @@ pub fn is_intact(data: &[u8], digest: &[u8; 32]) -> bool
     SHA256(data) == *digest
 }
 
+/// A key for one purpose, from a shared secret. The contract names only RFC 5869's HKDF.
+#[total]
+pub fn file_key(secret: &[u8], salt: &[u8]) -> [u8; 32]
+    ensures { result ≡ hkdf (hmac fips_sha256 64) 32 salt.now secret.now (bytes "file key") 32 }
+{
+    let mut key = [0; 32];
+    HKDF_SHA256(salt, secret, b"file key", &mut key);
+    key
+}
+
 #[unconfined]
 fn main() {
     let digest = SHA256(b"abc");
@@ -23,4 +37,7 @@ fn main() {
     assert!(is_intact(b"abc", &digest));
     assert!(!is_intact(b"abd", &digest));
     println!("every digest is right");
+    let key = file_key(b"a shared secret", b"salt");
+    assert!(key != file_key(b"another secret", b"salt"));
+    println!("each secret has its own key");
 }

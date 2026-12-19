@@ -30,10 +30,11 @@ run digest_test "$d/evpmd_sha.txt"
 run cipher_test "$d/evpciph_aes_common.txt" "$d/evpciph_aes_ccm_cavs.txt" "$d/evpciph_aes_wrap.txt"
 run mac_test "$d/evpmac_common.txt"
 run kdf_test "$d/evpkdf_hkdf.txt" "$d/evpkdf_tls13_kdf.txt" "$d/evpkdf_pbkdf2.txt"
-# Cargo can't build the proved SHA-2 and HMAC, which have contracts in their source.
+# Cargo can't build the proved crates, which have contracts in their source.
 if [ -z "$bin" ]; then
     run sha256_test "$d/evpmd_sha.txt"
     run sha512_test "$d/evpmd_sha.txt"
     run hmac_sha2_test "$d/evpmac_common.txt"
+    run hkdf_sha2_test "$d/evpkdf_hkdf.txt" "$d/evpkdf_tls13_kdf.txt"
 fi
 exit $status
