@@ -1,0 +1,3 @@
+*.rt linguist-language=Rust
+*.antt linguist-language=Agda
+test/recipes/** linguist-vendored

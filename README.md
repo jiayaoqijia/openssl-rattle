@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.svg" width="112" alt="" />
+</p>
+
 <h1 align="center">openssl-rattle</h1>
 
 <p align="center">
@@ -25,6 +29,7 @@
 <p align="center">
   <a href="#quickstart">Quickstart</a> &middot;
   <a href="#what-is-proved">What is proved</a> &middot;
+  <a href="#what-it-took">What it took</a> &middot;
   <a href="#coverage">Coverage</a> &middot;
   <a href="#design">Design</a> &middot;
   <a href="#tests">Tests</a> &middot;
@@ -133,8 +138,9 @@ rattle_binary(
 
 ### SHA-256
 
-[`crypto/sha256/specs/Fips.antt`](crypto/sha256/specs/Fips.antt) is FIPS 180-4 in 158 lines, with the section numbers
-of the standard. The contracts in [`crypto/sha256/src/lib.rt`](crypto/sha256/src/lib.rt) name nothing else:
+[`crypto/sha256/specs/Fips.antt`](crypto/sha256/specs/Fips.antt) is FIPS 180-4 in 158 lines with comments, and has the
+section numbers of the standard. The contracts in [`crypto/sha256/src/lib.rt`](crypto/sha256/src/lib.rt) name nothing
+else:
 
 ```rust
 pub fn SHA256(data: &[u8]) -> [u8; 32]
@@ -179,8 +185,26 @@ right is only tested.
 - **The whole program.** Rattle gives its guarantee to an executable, and the contracts of a library hold in one that
   it has verified. [`test/sha256_test`](test/sha256_test) is such a program.
 
+[SOUNDNESS.md](SOUNDNESS.md) has the full list of what is claimed, what is assumed and what is left open.
+
 The proofs say nothing about how long a call takes, how much memory it uses or what can be learnt from its timing. A
 program can still end because it has no stack or heap left.
+
+## What it took
+
+Memory safety came for free, and correctness did not. Lines, without comments and blank ones:
+
+| | Code | Specification | Proofs written for it |
+|:--|--:|--:|--:|
+| Ported crates: no undefined behaviour | 4,264 | 0 | 0 |
+| `crypto/sha256`: computes what FIPS 180-4 defines | 247 | 114 | 939 |
+
+- **Rattle found the proofs of memory safety by itself.** The ported files have no contract and no hint.
+- **Correctness took about four lines of proof for each line of code.** A reviewer can skip those, since the build
+  checks them. What has to be read is the standard, in 94 lines of [`Fips.antt`](crypto/sha256/specs/Fips.antt).
+- **Tests and proofs answer different questions.** OpenSSL's 3,964 vectors speak for 3,964 inputs, and the contract of
+  `SHA256` speaks for every input. A contract can say the wrong thing and still be proved, so the proved code runs the
+  vectors too.
 
 ## Coverage
 
@@ -241,6 +265,7 @@ Green is proved against the standard, and blue is proved to have no undefined be
 | [`test`](test) | The test programs, and OpenSSL's vectors in `test/recipes` |
 | [`example`](example) | A small program with a contract and its proof, to start from |
 | [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
+| [`SOUNDNESS.md`](SOUNDNESS.md), [`THIRD_PARTY.md`](THIRD_PARTY.md) | What the proofs claim, and where the code and the vectors come from |
 
 ## Tests
 
@@ -306,6 +331,10 @@ No. It is for research. Use OpenSSL or another library that is maintained and au
 
 No. It has no C interface, and covers a small part of OpenSSL.
 
+### Does it have post-quantum algorithms?
+
+No. [pqc-rattle](https://github.com/jiayaoqijia/pqc-rattle) has ML-KEM, ML-DSA, SLH-DSA and others in Rattle.
+
 ### Can I use it from Rust?
 
 The ported crates are ordinary Rust as well, so Cargo can build them, but they aren't published and come without the
@@ -333,7 +362,8 @@ before it is pushed.
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what a change needs.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what a change needs. Changes to `main`
+come through pull requests.
 
 ## License and credits
 
@@ -341,10 +371,11 @@ openssl-rattle is free software under the [GNU General Public License, version 3
 and share it. If you distribute a program that contains it, that program has to be under a compatible license, with
 its source.
 
-It is a modified port of parts of [OpenSSL](https://github.com/openssl/openssl), copyright The OpenSSL Project
-Authors, which is under the [Apache License 2.0](licenses/openssl/LICENSE). The test vectors are OpenSSL's, unchanged.
-Those terms still hold for that code, and each file that derives from it says so. OpenSSL is a trademark of its owner,
-and is named here only to say where the code comes from.
+It is a modified port of parts of [OpenSSL](https://github.com/openssl/openssl), copyright The OpenSSL Project Authors,
+which is under the [Apache License 2.0](licenses/openssl/LICENSE). The test vectors are OpenSSL's, unchanged. Those
+terms still hold for that code, and each file that derives from it says so. [THIRD_PARTY.md](THIRD_PARTY.md) lists them,
+with the OpenSSL releases that the vectors are from. OpenSSL is a trademark of its owner, and is named here only to say
+where the code comes from.
 
 The layout of this page follows [mlkem-native](https://github.com/pq-code-package/mlkem-native) and
 [ETH2030](https://github.com/alt-research/eth2030).

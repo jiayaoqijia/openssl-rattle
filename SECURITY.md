@@ -9,6 +9,9 @@ Please report security bugs [privately on
 GitHub](https://github.com/jiayaoqijia/openssl-rattle/security/advisories/new), and not in a public issue. Say which
 commit you used, and give the input or the code that shows the bug.
 
+Reports are handled as time allows. Fixes go to `main`, and the advisory names you unless you would rather not be
+named.
+
 These count as security bugs:
 
 - A result that differs from OpenSSL's or from the standard's, for any input.

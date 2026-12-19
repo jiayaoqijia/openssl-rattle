@@ -1,0 +1,37 @@
+# Third-party sources
+
+What is new here is under the [GNU General Public License, version 3](LICENSE). This page lists what comes from
+elsewhere, and whose terms still hold for it.
+
+## OpenSSL
+
+Copyright The OpenSSL Project Authors, under the [Apache License 2.0](licenses/openssl/LICENSE).
+
+| Files | Follow |
+|:--|:--|
+| `crypto/sha`, `crypto/sha256/src` | `crypto/sha`, and `include/crypto/md32_common.h` |
+| `crypto/aes` | `crypto/aes/aes_core.c`, the half for `OPENSSL_AES_CONST_TIME` |
+| `crypto/modes` | `crypto/modes` |
+| `crypto/cmac`, `crypto/hmac` | `crypto/cmac/cmac.c`, `crypto/hmac/hmac.c` |
+| `crypto/evp` | `crypto/evp`, and `providers/implementations/ciphers` |
+| `providers/implementations` | `providers/implementations/macs` and `providers/implementations/kdfs` |
+
+Each of these files is a modified port, and says so at its top with the name of the C file. The changes are under the
+GPL.
+
+The test vectors in `test/recipes/30-test_evp_data` are OpenSSL's files, unchanged:
+
+| Files | The same as in |
+|:--|:--|
+| `evpciph_aes_common.txt`, `evpciph_aes_ccm_cavs.txt`, `evpciph_aes_wrap.txt` | OpenSSL 4.1.1 |
+| `evpmd_sha.txt`, `evpmac_common.txt`, `evpkdf_hkdf.txt`, `evpkdf_pbkdf2.txt`, `evpkdf_tls13_kdf.txt` | OpenSSL 3.5.0 |
+
+## Standards
+
+`crypto/sha256/specs/Fips.antt` was written from [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final), which
+is in the public domain in the United States.
+
+## Needed to build
+
+[Rattle](https://github.com/anthropics/rattle) and its standard library are under the Apache License 2.0. They aren't
+part of this repository, but a program that you build contains parts of them.
