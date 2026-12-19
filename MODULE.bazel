@@ -1,0 +1,10 @@
+"""A port of OpenSSL to Rattle. Builds outside Rattle's own tree."""
+
+module(name = "openssl_rattle")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    # The rattle/ folder of a checkout of github.com/anthropics/rattle.
+    path = "/home/ubuntu/rattle/rattle",
+)

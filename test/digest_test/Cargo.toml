@@ -1,0 +1,9 @@
+[package]
+name = "digest_test"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[dependencies]
+evp_md = { path = "../../crypto/evp/md" }
+testutil = { path = "../testutil" }

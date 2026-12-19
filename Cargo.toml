@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = [
+    "crypto/sha",
+    "crypto/evp/md",
+    "crypto/hmac",
+    "providers/implementations/kdfs",
+    "test/testutil",
+    "test/digest_test",
+    "test/mac_test",
+    "test/kdf_test",
+]
+
+[profile.release]
+overflow-checks = true
