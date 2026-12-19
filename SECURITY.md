@@ -19,8 +19,11 @@ These count as security bugs:
 - A contract of `crypto/sha256` that is proved but doesn't say what FIPS 180-4 does, or a proof that rests on an axiom.
 - A branch or a memory access that depends on a key, in code whose C original has none.
 
-These are known, so they need no report: the proofs say nothing about timing, keys stay in memory after use, and SHA-1
-and ECB are here only for compatibility. Report bugs in OpenSSL itself to
+These are known, so they need no report: the proofs say nothing about timing, removing CBC padding takes a time that
+depends on the data, GCM hands out decrypted data before it checks the tag, keys stay in memory after use, and SHA-1
+and ECB are here only for compatibility. OpenSSL does the same with CBC and GCM.
+
+Report bugs in OpenSSL itself to
 [OpenSSL](https://openssl-library.org/policies/general/security-policy/).
 
 Bugs in the compiler, the proof checker or the standard library belong to

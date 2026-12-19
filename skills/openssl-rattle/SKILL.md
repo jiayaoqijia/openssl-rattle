@@ -58,7 +58,11 @@ SHA256_Update(&mut c, b"bc");
 assert!(SHA256_Final(&c) == digest);
 ```
 
-The names are OpenSSL's, but the functions return their results instead of writing through a pointer. The programs in
+Two things work as in OpenSSL and are easy to get wrong. GCM writes decrypted data before it has checked the tag, so use
+none of it until `EVP_CipherFinal_ex` returns 1. And removing CBC padding takes a time that depends on the data, so
+authenticate the ciphertext before you decrypt it.
+
+The names are OpenSSL's, but the proved functions return their results instead of writing through a pointer. The programs in
 [`test`](../../test) show how to call the other crates by the name of an algorithm.
 
 ## Prove with it

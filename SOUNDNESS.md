@@ -27,7 +27,7 @@ A program of yours that uses these crates needs its own build, and gets its own 
 |:--|:--|
 | Are the results right, outside `crypto/sha256`? | OpenSSL's own vectors, 3,964 of them |
 | Can those other crates panic? A panic is defined behaviour | Nothing beyond the tests |
-| Does anything take the same time for every key? | Nothing. The source avoids branches and tables that depend on secrets, as OpenSSL's does, but nobody has checked the machine code |
+| Does anything take the same time for every key? | Nothing is proved or measured. [This table](README.md#security) says what the source does. Removing CBC padding depends on the data |
 | Are keys erased after use? | They are not |
 | Can a program run out of memory or stack? | Nothing. Either one ends the program, and the theorem allows that |
 
