@@ -13,8 +13,8 @@
 <p align="center">
   <a href="#what-is-proved"><img src="https://img.shields.io/badge/proofs-machine--checked-brightgreen" alt="proofs: machine-checked" /></a>
   <img src="https://img.shields.io/badge/memory%20safety-proved-brightgreen" alt="memory safety: proved" />
-  <img src="https://img.shields.io/badge/SHA--256-proved%20against%20FIPS%20180--4-brightgreen" alt="SHA-256: proved against FIPS 180-4" />
-  <a href="#tests"><img src="https://img.shields.io/badge/tests-4%2C271%20passed-blue" alt="tests: 4,271 passed" /></a>
+  <img src="https://img.shields.io/badge/SHA--2%20and%20HMAC-proved%20against%20FIPS-brightgreen" alt="SHA-2 and HMAC: proved against FIPS" />
+  <a href="#tests"><img src="https://img.shields.io/badge/tests-4%2C905%20passed-blue" alt="tests: 4,905 passed" /></a>
   <a href="#security"><img src="https://img.shields.io/badge/status-research%2C%20unaudited-orange" alt="status: research, unaudited" /></a>
 </p>
 
@@ -47,12 +47,14 @@
 
 The port keeps OpenSSL's structure, its names and its test vectors, so that you can read it beside the C code. The
 build proves that all of it is free of undefined behaviour, such as reading past the end of a buffer or using freed
-memory. SHA-256 and SHA-224 go further: they are proved to compute what the standard defines.
+memory. SHA-2 and HMAC go further: they are proved to compute what their standards define.
 
 ```rust
+use hmac_sha2::HMAC_SHA256;
 use sha256::SHA256;
 
-let digest = SHA256(b"abc");  // proved to be the digest that FIPS 180-4 defines
+let digest = SHA256(b"abc");               // proved to be the digest that FIPS 180-4 defines
+let mac = HMAC_SHA256(b"key", b"message");  // proved to be the MAC that FIPS 198-1 defines
 ```
 
 ## Features
@@ -102,11 +104,13 @@ cipher_test: 3206 passed, 0 failed, 1 skipped
 mac_test: 70 passed, 0 failed, 10 skipped
 kdf_test: 614 passed, 0 failed, 17 skipped
 sha256_test: 307 passed, 0 failed, 0 skipped
+sha512_test: 321 passed, 0 failed, 0 skipped
+hmac_sha2_test: 313 passed, 0 failed, 2 skipped
 ```
 
 ### Without Rattle
 
-All but the proved SHA-256 is also ordinary Rust, which you can build and test in a minute on any computer, though
+All but the proved crates is also ordinary Rust, which you can build and test in a minute on any computer, though
 without the proofs:
 
 ```bash
@@ -148,13 +152,15 @@ that pass.
 | Component | No undefined behaviour | Never panics, always ends | Right results | Caveats |
 |:--|:-:|:-:|:-:|:--|
 | [SHA-256, SHA-224](crypto/sha256) | Proved | Proved | Proved against FIPS 180-4 | Specification, Timing, Erasure |
+| [SHA-512, SHA-384, SHA-512/224, SHA-512/256](crypto/sha512) | Proved | Proved | Proved against FIPS 180-4 | Specification, Timing, Erasure |
+| [HMAC with SHA-224 to SHA-512](crypto/hmac_sha2) | Proved | Proved | Proved against FIPS 198-1 | Specification, Timing, Erasure |
 | [Other hashes](crypto/evp/md) | Proved | No claim | Tested: 74 | Timing, Erasure |
 | [AES and its modes](crypto/evp/cipher) | Proved | No claim | Tested: 3,206 | Timing, Erasure, Padding, Early output |
-| [HMAC](crypto/hmac), [CMAC](crypto/cmac), [GMAC, KMAC](providers/implementations/macs) | Proved | No claim | Tested: 70 | Timing, Erasure |
+| [HMAC by name](crypto/hmac), [CMAC](crypto/cmac), [GMAC, KMAC](providers/implementations/macs) | Proved | No claim | Tested: 70 | Timing, Erasure |
 | [HKDF, TLS 1.3's KDF, PBKDF2](providers/implementations/kdfs) | Proved | No claim | Tested: 614 | Timing, Erasure |
 
-- **Specification**: the proof is about the standard as [`Fips.antt`](crypto/sha256/specs/Fips.antt) states it. If that
-  file is wrong, the proof is of the wrong thing.
+- **Specification**: the proof is about the standard as `specs/Fips.antt` in each folder states it. If that file is
+  wrong, the proof is of the wrong thing.
 - **Timing**: nothing is proved or measured. [Security](#security) says what the source does.
 - **Erasure**: keys and messages stay in memory after use.
 - **Padding**: when CBC removes its padding, the time depends on the decrypted data, as in OpenSSL. Authenticate the
@@ -162,7 +168,7 @@ that pass.
 - **Early output**: GCM hands out decrypted data before `EVP_CipherFinal_ex` checks the tag, as in OpenSSL. Use none of
   it until that call returns 1.
 
-### SHA-256
+### SHA-2 and HMAC
 
 [`crypto/sha256/specs/Fips.antt`](crypto/sha256/specs/Fips.antt) is FIPS 180-4 in 158 lines with comments, and has the
 section numbers of the standard. The contracts in [`crypto/sha256/src/lib.rt`](crypto/sha256/src/lib.rt) name nothing
@@ -177,13 +183,22 @@ The interface with `SHA256_Init`, `SHA256_Update` and `SHA256_Final` has the sam
 into pieces. The proof also checks the 64 constants against the cube roots of the first 64 primes, as the standard
 defines them.
 
+[SHA-512](crypto/sha512/specs/Fips.antt) and its three variants are done the same way, with the 80 constants and all four
+starting values checked too. [`HMAC`](crypto/hmac_sha2/specs/Fips.antt) is FIPS 198-1 in 35 lines, and its contract names
+the proved hash:
+
+```rust
+pub fn HMAC_SHA256(key: &[u8], data: &[u8]) -> [u8; 32]
+    ensures { result ≡ hmac sha256 64 key.now «data».now }
+```
+
 ```mermaid
 flowchart LR
-    src["<b>crypto/sha256/src</b><br/>code with contracts"] --> rattle["<b>rattle</b><br/>the compiler"]
-    specs["<b>crypto/sha256/specs</b><br/>FIPS 180-4 in AnTT"] --> rattle
+    src["<b>src</b><br/>code with contracts"] --> rattle["<b>rattle</b><br/>the compiler"]
+    specs["<b>specs</b><br/>the standard in AnTT"] --> rattle
     rattle --> goals["proof goals"]
     goals --> antt{"<b>AnTT</b><br/>the proof checker"}
-    proofs["<b>crypto/sha256/proofs</b><br/>answers to the goals"] --> antt
+    proofs["<b>proofs</b><br/>answers to the goals"] --> antt
     antt -- "each goal is proved" --> exe["x86-64 executable"]
     antt -- "a goal is open" --> stop["no executable"]
     classDef good fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
@@ -212,12 +227,13 @@ right is only tested.
 > Formal verification is never absolute. It moves the trust from the code to a smaller set of things.
 
 - **The contracts.** A proof shows that the code does what they say, not that they say what you want. They are the
-  part to review: [`Fips.antt`](crypto/sha256/specs/Fips.antt), and the ones in [`lib.rt`](crypto/sha256/src/lib.rt).
+  part to review: `specs/Fips.antt` and the ones in `src` of [`sha256`](crypto/sha256), [`sha512`](crypto/sha512) and
+  [`hmac_sha2`](crypto/hmac_sha2).
 - **Rattle.** The proof is as good as AnTT's checker, the front end that reads the source, the contracts of the
   standard library, and the model of the processor and of Linux. Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
   lists these, with the holes that are known.
 - **The whole program.** Rattle gives its guarantee to an executable, and the contracts of a library hold in one that
-  it has verified. [`test/sha256_test`](test/sha256_test) is such a program.
+  it has verified. The programs in [`test`](test) are such programs.
 
 [SOUNDNESS.md](SOUNDNESS.md) has the full list of what is claimed, what is assumed and what is left open.
 
@@ -232,10 +248,14 @@ Memory safety came for free, and correctness did not. Lines, without comments an
 |:--|--:|--:|--:|
 | Ported crates: no undefined behaviour | 4,264 | 0 | 0 |
 | `crypto/sha256`: computes what FIPS 180-4 defines | 247 | 114 | 939 |
+| `crypto/sha512`: the same, for four more hashes | 314 | 144 | 1,086 |
+| `crypto/hmac_sha2`: computes what FIPS 198-1 defines | 230 | 39 | 257 |
 
 - **Rattle found the proofs of memory safety by itself.** The ported files have no contract and no hint.
-- **Correctness took about four lines of proof for each line of code.** A reviewer can skip those, since the build
+- **The first hash took about four lines of proof for each line of code.** A reviewer can skip those, since the build
   checks them. What has to be read is the standard, in 94 lines of [`Fips.antt`](crypto/sha256/specs/Fips.antt).
+- **What came after was cheaper.** SHA-512 reuses the shape of SHA-256's proof. HMAC needed about one line of proof for
+  each line of code, since the hashes below it were already proved.
 - **Tests and proofs answer different questions.** OpenSSL's 3,964 vectors speak for 3,964 inputs, and the contract of
   `SHA256` speaks for every input. A contract can say the wrong thing and still be proved, so the proved code runs the
   vectors too.
@@ -246,10 +266,12 @@ Memory safety came for free, and correctness did not. Lines, without comments an
 |:--|:--|:--|
 | `crypto/sha` | [`crypto/sha`](crypto/sha) | SHA-1, SHA-224 to SHA-512, SHA-256/192, SHA-512/224, SHA-512/256, SHA3-224 to SHA3-512, SHAKE128, SHAKE256 |
 | `crypto/sha/sha256.c` | [`crypto/sha256`](crypto/sha256) | SHA-224 and SHA-256, with proofs |
+| `crypto/sha/sha512.c` | [`crypto/sha512`](crypto/sha512) | SHA-384, SHA-512, SHA-512/224 and SHA-512/256, with proofs |
 | `crypto/aes` | [`crypto/aes`](crypto/aes) | The block cipher and its key schedule |
 | `crypto/modes` | [`crypto/modes`](crypto/modes) | CBC, CFB, OFB, CTR, GCM, CCM, XTS, key wrap with and without padding |
 | `crypto/cmac` | [`crypto/cmac`](crypto/cmac) | CMAC |
-| `crypto/hmac` | [`crypto/hmac`](crypto/hmac) | HMAC |
+| `crypto/hmac` | [`crypto/hmac`](crypto/hmac) | HMAC with any of the hashes |
+| `crypto/hmac` | [`crypto/hmac_sha2`](crypto/hmac_sha2) | HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, with proofs |
 | `crypto/evp/digest.c` | [`crypto/evp/md`](crypto/evp/md) | Hashes by name, as with `EVP_MD` |
 | `crypto/evp`, the ciphers | [`crypto/evp/cipher`](crypto/evp/cipher) | Ciphers by name, as with `EVP_CIPHER_CTX` |
 | `providers/implementations/macs` | [`providers/implementations/macs`](providers/implementations/macs) | GMAC, KMAC |
@@ -270,12 +292,12 @@ The functions keep OpenSSL's names, and most return 1 or 0 as they do in C. But 
   `EVP_CipherInit_reuse` and `EVP_CIPHER_CTX_set_tag`.
 - **There is no error queue**, and no `OSSL_PARAM`, provider or engine to load. `EVP_get_cipherbyname` and
   `EVP_get_digestbyname` find an algorithm.
-- **The proved `SHA256` returns the digest** instead of writing it through a pointer.
+- **The proved functions return the digest or the MAC** instead of writing it through a pointer.
 
 ## Design
 
 Each crate stands where OpenSSL has its code, and uses the same ones below it. An arrow goes from a crate to one that
-uses it. Nothing uses the proved SHA-256 yet, except the test that compares it with the port.
+uses it. The proved crates stand on their own, and the tests compare them with the ports.
 
 ```mermaid
 flowchart LR
@@ -287,7 +309,8 @@ flowchart LR
         modes --> cipher
         modes --> cmac["crypto/cmac"]
         cipher --> cmac
-        sha256["crypto/sha256<br/>SHA-256 and SHA-224"]
+        sha256["crypto/sha256<br/>SHA-256 and SHA-224"] --> hmac2["crypto/hmac_sha2<br/>HMAC with SHA-2"]
+        sha512["crypto/sha512<br/>SHA-512 and SHA-384"] --> hmac2
     end
     subgraph providers
         macs["macs<br/>GMAC, KMAC"]
@@ -299,7 +322,7 @@ flowchart LR
     hmac --> kdfs
     classDef proved fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
     classDef safe fill:#d0ebff,stroke:#1971c2,color:#1b1b1b
-    class sha256 proved
+    class sha256,sha512,hmac2 proved
     class sha,md,hmac,aes,modes,cipher,cmac,macs,kdfs safe
 ```
 
@@ -308,7 +331,7 @@ Green is proved against the standard, and blue is proved to have no undefined be
 | Folder | Contents |
 |:--|:--|
 | [`crypto`](crypto), [`providers`](providers) | The port, in OpenSSL's folders |
-| [`crypto/sha256`](crypto/sha256) | The proved SHA-256, with its `specs` and `proofs` |
+| [`crypto/sha256`](crypto/sha256), [`crypto/sha512`](crypto/sha512), [`crypto/hmac_sha2`](crypto/hmac_sha2) | The proved crates, with their `specs` and `proofs` |
 | [`test`](test) | The test programs, and OpenSSL's vectors in `test/recipes` |
 | [`example`](example) | A small program with a contract and its proof, to start from |
 | [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
@@ -326,13 +349,31 @@ with programs that Rattle has verified:
 | `mac_test` | 70 | 0 | 10 |
 | `kdf_test` | 614 | 0 | 17 |
 | `sha256_test` | 307 | 0 | 0 |
+| `sha512_test` | 321 | 0 | 0 |
+| `hmac_sha2_test` | 313 | 0 | 2 |
 
-A case is skipped if its algorithm isn't ported. `sha256_test` also compares the proved SHA-256 with the port of
-`sha256.c` for every length up to 300 bytes.
+A case is skipped if its algorithm isn't ported, or if it only applies to OpenSSL's FIPS provider. The last three
+programs run the proved crates, and also compare them with the ports of the C code: the hashes for every length up to 300 bytes,
+cut at every place, and HMAC for every key of up to 300 bytes.
 
-Four bugs were planted in [the proved code](crypto/sha256/src/lib.rt), one at a time, and the build refused each: a
-rotation by 23 instead of 22, one wrong digit in the last constant, one block of padding after 56 bytes where two are
-needed, and a length in bytes instead of bits.
+<details>
+<summary><b>Nineteen planted bugs, and the build refused each of them</b></summary>
+
+A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time:
+
+- **SHA-256**: a rotation by 23 instead of 22, a wrong digit in the last constant, one block of padding where two are
+  needed, and a length in bytes instead of bits
+- **SHA-512**: a wrong digit in a constant, in SHA-384's start value and in SHA-512/224's, a rotation by 62 instead of 61,
+  the last round left out, the second block of padding too late, a length in bytes instead of bits, and an update that
+  forgets how many bytes are waiting
+- **HMAC**: the two pads the wrong way round, the last byte of the key block not padded, a key of exactly one block
+  hashed, a long key hashed with the wrong hash, a reused key that keeps the old text, the inner digest of SHA-384 not
+  cut to its length, and the outer hash started with the inner pad
+
+Some proofs name the steps of the code, so a build also refuses a change there that does no harm. Each bug was
+therefore read against its contract too, and breaks it.
+
+</details>
 
 **There is no benchmark.** The code is portable and uses no AES or SHA instructions, and GHASH works bit by bit, so
 expect it to be slower than OpenSSL's assembly.
@@ -361,7 +402,7 @@ Report bugs in OpenSSL itself to [OpenSSL](https://openssl-library.org/policies/
 ## Use it with an AI model
 
 [`skills/openssl-rattle`](skills/openssl-rattle/SKILL.md) is a skill for Claude Code and other tools that read [Agent
-Skills](https://agentskills.io). It tells the model how to add the proved SHA-256 to a project, what it promises, and
+Skills](https://agentskills.io). It tells the model how to add the proved hashes and HMAC to a project, what it promises, and
 which parts are only tested. In Claude Code:
 
 ```
@@ -400,12 +441,12 @@ No. [pqc-rattle](https://github.com/jiayaoqijia/pqc-rattle) has ML-KEM, ML-DSA, 
 ### Can I use it from Rust?
 
 The ported crates are ordinary Rust as well, so Cargo can build them, but they aren't published and come without the
-proofs. The proved SHA-256 needs Rattle.
+proofs. The proved SHA-2 and HMAC need Rattle.
 
-### Why are there two SHA-256s?
+### Why are there two of SHA-2 and HMAC?
 
-`crypto/sha/src/sha256.rs` is the port of the C code, which the other crates use. `crypto/sha256` is the one with
-proofs, and the tests compare the two.
+`crypto/sha` and `crypto/hmac` are the ports of the C code, which the other crates use. `crypto/sha256`, `crypto/sha512`
+and `crypto/hmac_sha2` are the ones with proofs, and the tests compare the two.
 
 ### Do I have to read the proofs?
 
@@ -414,8 +455,8 @@ is listed here. Read `Fips.antt` beside the standard.
 
 ### How can I help?
 
-Proving another part against its standard is the most useful step. SHA-512 is close to what is here, and HMAC needs
-little more than its hash.
+Proving another part against its standard is the most useful step. HKDF needs little more than the HMAC that is here, and
+AES is the largest piece that is only tested.
 
 ### Why is there no CI badge?
 
