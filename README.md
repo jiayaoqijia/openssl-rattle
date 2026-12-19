@@ -192,6 +192,12 @@ flowchart LR
     class stop bad
 ```
 
+**Others did this too.** [martinshane/rattle-sha256](https://github.com/martinshane/rattle-sha256) is a SHA-256 in
+Rattle that is proved against its own statement of FIPS 180-4, also for messages in pieces.
+[quantumkets385/rattle-sha256sum](https://github.com/quantumkets385/rattle-sha256sum) is a `sha256sum` that is proved
+memory safe, and tested for its digests. What this repository adds is OpenSSL's interface, and the rest of its symmetric
+cryptography.
+
 ### Everything else
 
 These files have no contracts. The build proves that they have no undefined behaviour, whatever the input. A wrong index
