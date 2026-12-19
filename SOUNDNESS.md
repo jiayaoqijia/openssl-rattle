@@ -7,7 +7,7 @@ has the details.
 
 ## What is proved
 
-**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the seven in `test`
+**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the eight in `test`
 and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races between
 threads.
 
@@ -26,13 +26,18 @@ the standard as the proof reads it.
 Comparing a MAC with the one that came with a message is left to the caller, and has to take the same time wherever they
 differ.
 
+**HKDF with SHA-224, SHA-256, SHA-384 and SHA-512 computes what RFC 5869 defines**, for every salt, key, info and output
+length. Its [`Rfc.antt`](crypto/hkdf_sha2/specs/Rfc.antt) says what HKDF is for any HMAC. An output of more than 255
+blocks is refused, and stays as it was. RFC 5869 asks for a pseudorandom key of at least one hash length in Expand: the
+contract holds for shorter ones too, and nothing checks that a key is long enough or secret.
+
 A program of yours that uses these crates needs its own build, and gets its own proof.
 
 ## What is not proved
 
 | Question | What there is instead |
 |:--|:--|
-| Are the results right, outside the three proved crates? | OpenSSL's own vectors, 3,964 of them |
+| Are the results right, outside the four proved crates? | OpenSSL's own vectors, 3,964 of them |
 | Can those other crates panic? A panic is defined behaviour | Nothing beyond the tests |
 | Does anything take the same time for every key? | Nothing is proved or measured. [This table](README.md#security) says what the source does. Removing CBC padding depends on the data |
 | Are keys erased after use? | They are not |

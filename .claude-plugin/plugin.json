@@ -1,7 +1,7 @@
 {
   "name": "openssl-rattle",
   "version": "0.1.0",
-  "description": "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2 and HMAC proved against FIPS 180-4 and FIPS 198-1.",
+  "description": "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2, HMAC and HKDF proved against FIPS 180-4, FIPS 198-1 and RFC 5869.",
   "author": {
     "name": "jiayaoqijia",
     "url": "https://github.com/jiayaoqijia"
