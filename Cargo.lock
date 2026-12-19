@@ -3,11 +3,39 @@
 version = 4
 
 [[package]]
+name = "aes"
+version = "0.1.0"
+
+[[package]]
+name = "cipher_test"
+version = "0.1.0"
+dependencies = [
+ "evp_cipher",
+ "testutil",
+]
+
+[[package]]
+name = "cmac"
+version = "0.1.0"
+dependencies = [
+ "evp_cipher",
+ "modes",
+]
+
+[[package]]
 name = "digest_test"
 version = "0.1.0"
 dependencies = [
  "evp_md",
  "testutil",
+]
+
+[[package]]
+name = "evp_cipher"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "modes",
 ]
 
 [[package]]
@@ -45,9 +73,27 @@ dependencies = [
 name = "mac_test"
 version = "0.1.0"
 dependencies = [
+ "cmac",
+ "evp_cipher",
  "evp_md",
  "hmac",
+ "macs",
  "testutil",
+]
+
+[[package]]
+name = "macs"
+version = "0.1.0"
+dependencies = [
+ "evp_cipher",
+ "evp_md",
+]
+
+[[package]]
+name = "modes"
+version = "0.1.0"
+dependencies = [
+ "aes",
 ]
 
 [[package]]

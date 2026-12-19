@@ -19,6 +19,7 @@ run() {
 }
 
 run digest_test "$d/evpmd_sha.txt"
+run cipher_test "$d/evpciph_aes_common.txt" "$d/evpciph_aes_ccm_cavs.txt" "$d/evpciph_aes_wrap.txt"
 run mac_test "$d/evpmac_common.txt"
 run kdf_test "$d/evpkdf_hkdf.txt" "$d/evpkdf_tls13_kdf.txt" "$d/evpkdf_pbkdf2.txt"
 exit $status

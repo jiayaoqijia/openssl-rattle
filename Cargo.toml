@@ -1,11 +1,17 @@
 [workspace]
 resolver = "2"
 members = [
+    "crypto/aes",
+    "crypto/modes",
     "crypto/sha",
+    "crypto/cmac",
+    "crypto/evp/cipher",
     "crypto/evp/md",
     "crypto/hmac",
     "providers/implementations/kdfs",
+    "providers/implementations/macs",
     "test/testutil",
+    "test/cipher_test",
     "test/digest_test",
     "test/mac_test",
     "test/kdf_test",

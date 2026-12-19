@@ -44,6 +44,8 @@ pub enum EVP_MD {
     KECCAK_384,
     KECCAK_512,
     SHA256_192,
+    KECCAK_KMAC128,
+    KECCAK_KMAC256,
 }
 
 pub fn EVP_sha1() -> EVP_MD {
@@ -119,6 +121,8 @@ pub fn EVP_MD_get_type(md: EVP_MD) -> u32 {
         EVP_MD::KECCAK_384 => 16,
         EVP_MD::KECCAK_512 => 17,
         EVP_MD::SHA256_192 => 18,
+        EVP_MD::KECCAK_KMAC128 => 19,
+        EVP_MD::KECCAK_KMAC256 => 20,
     }
 }
 
@@ -143,6 +147,8 @@ pub fn EVP_MD_get_size(md: EVP_MD) -> usize {
         EVP_MD::KECCAK_384 => 48,
         EVP_MD::KECCAK_512 => 64,
         EVP_MD::SHA256_192 => 24,
+        EVP_MD::KECCAK_KMAC128 => 32,
+        EVP_MD::KECCAK_KMAC256 => 64,
     }
 }
 
@@ -166,6 +172,8 @@ pub fn EVP_MD_get_block_size(md: EVP_MD) -> usize {
         EVP_MD::KECCAK_384 => 104,
         EVP_MD::KECCAK_512 => 72,
         EVP_MD::SHA256_192 => 64,
+        EVP_MD::KECCAK_KMAC128 => 168,
+        EVP_MD::KECCAK_KMAC256 => 136,
     }
 }
 
@@ -173,6 +181,8 @@ pub fn EVP_MD_xof(md: EVP_MD) -> bool {
     match md {
         EVP_MD::SHAKE128 => true,
         EVP_MD::SHAKE256 => true,
+        EVP_MD::KECCAK_KMAC128 => true,
+        EVP_MD::KECCAK_KMAC256 => true,
         _ => false,
     }
 }
@@ -263,6 +273,12 @@ pub fn EVP_get_digestbyname(name: &[u8]) -> Option<EVP_MD> {
     if name_is(name, b"SHA256-192") || name_is(name, b"SHA2-256/192") || name_is(name, b"SHA-256/192") {
         return Some(EVP_MD::SHA256_192);
     }
+    if name_is(name, b"KECCAK-KMAC-128") || name_is(name, b"KECCAK-KMAC128") {
+        return Some(EVP_MD::KECCAK_KMAC128);
+    }
+    if name_is(name, b"KECCAK-KMAC-256") || name_is(name, b"KECCAK-KMAC256") {
+        return Some(EVP_MD::KECCAK_KMAC256);
+    }
     None
 }
 
@@ -320,6 +336,8 @@ pub fn EVP_DigestInit_ex(ctx: &mut EVP_MD_CTX, md: EVP_MD) -> i32 {
         EVP_MD::KECCAK_384 => MD_STATE::Keccak(KECCAK1600_CTX::new(0x01, 384)),
         EVP_MD::KECCAK_512 => MD_STATE::Keccak(KECCAK1600_CTX::new(0x01, 512)),
         EVP_MD::SHA256_192 => MD_STATE::Sha256(SHA256_CTX::new192()),
+        EVP_MD::KECCAK_KMAC128 => MD_STATE::Keccak(KECCAK1600_CTX::new_kmac(128)),
+        EVP_MD::KECCAK_KMAC256 => MD_STATE::Keccak(KECCAK1600_CTX::new_kmac(256)),
     };
     1
 }

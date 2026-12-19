@@ -50,6 +50,14 @@ impl KECCAK1600_CTX {
         c.md_size = bitlen / 4;
         c
     }
+
+    // The sponge under KMAC, which is cSHAKE (SP 800-185) without its prefix.
+    // KMAC128 has bitlen 128, KMAC256 has 256.
+    pub fn new_kmac(bitlen: usize) -> KECCAK1600_CTX {
+        let mut c = KECCAK1600_CTX::new(0x04, bitlen);
+        c.md_size = bitlen / 4;
+        c
+    }
 }
 
 pub fn ossl_sha3_reset(ctx: &mut KECCAK1600_CTX) {

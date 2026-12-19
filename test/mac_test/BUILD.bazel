@@ -4,8 +4,11 @@ rattle_binary(
     name = "mac_test",
     deps = [
         "@rattle//library/std",
+        "//crypto/cmac:cmac",
+        "//crypto/evp/cipher:evp_cipher",
         "//crypto/evp/md:evp_md",
         "//crypto/hmac:hmac",
+        "//providers/implementations/macs:macs",
         "//test/testutil:testutil",
     ],
 )

@@ -5,6 +5,9 @@ edition = "2021"
 license = "Apache-2.0"
 
 [dependencies]
+cmac = { path = "../../crypto/cmac" }
+evp_cipher = { path = "../../crypto/evp/cipher" }
 evp_md = { path = "../../crypto/evp/md" }
 hmac = { path = "../../crypto/hmac" }
+macs = { path = "../../providers/implementations/macs" }
 testutil = { path = "../testutil" }
