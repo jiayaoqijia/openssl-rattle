@@ -259,6 +259,11 @@ pub fn AES_ctr128_encrypt(text: &mut [u8], key: &AES_KEY, ivec: &[u8; 16])
 **The other modes are only tested**, GCM among them. They are in [`crypto/modes`](crypto/modes), and use the port in
 [`crypto/aes`](crypto/aes). Counter mode doesn't notice a changed message, so it needs a MAC beside it.
 
+Others have AES-128 in Rattle too, as part of larger programs:
+[jsl/cascabel](https://github.com/jsl/cascabel/tree/f209459782627b522df3da12f477b44491cb7e34/crypto/fernet) and
+[mikolalysenko/ratgnix](https://github.com/mikolalysenko/ratgnix/blob/174e10f0c1b44198c7ccabfff7a44dff4fb0f53b/crates/tls/src/aes.rt).
+When we looked on 2026-12-20, their AES had no contract that says what it computes.
+
 ```mermaid
 flowchart LR
     src["<b>src</b><br/>code with contracts"] --> rattle["<b>rattle</b><br/>the compiler"]
