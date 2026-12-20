@@ -1,0 +1,337 @@
+// Copyright The OpenSSL Project Authors. All Rights Reserved.
+// Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
+
+//! SHA-3 and SHAKE, proved to compute what FIPS 202 defines.
+//!
+//! The structure is that of crypto/sha/sha3.c and crypto/sha/keccak1600.c. `specs/Fips.antt` is the
+//! standard, in AnTT. Nothing here panics, and everything ends.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod keccak1600;
+
+pub use keccak1600::KeccakF1600;
+
+use core::slice::{chunk_at_mut, copy_chunk_at};
+
+ghost { from Rattle.core.specs.Numbers.Bits use of_little_endian };
+ghost { from native.List use replicate };
+
+/// The largest rate in bytes, that of SHAKE128
+pub const SHA3_MAX_BLOCK: usize = 168;
+pub const SHA3_224_DIGEST_LENGTH: usize = 28;
+pub const SHA3_256_DIGEST_LENGTH: usize = 32;
+pub const SHA3_384_DIGEST_LENGTH: usize = 48;
+pub const SHA3_512_DIGEST_LENGTH: usize = 64;
+
+/// A message that a sponge is taking.
+#[derive(Clone, Copy)]
+pub struct KECCAK1600_CTX {
+    pub A: [u64; 25],
+    /// The rate in bytes
+    pub block_size: usize,
+    /// The first byte of the padding: 0x06 for SHA-3, and 0x1f for SHAKE
+    pub pad: u8,
+    /// How many bytes `buf` has
+    pub bufsz: usize,
+    pub buf: [u8; 168],
+    ghost rate: { (0 < block_size) × (block_size ≤ 168) × (block_size % 8 ≡ 0) },
+    ghost room: { bufsz < block_size },
+}
+
+/// The output of a sponge. OpenSSL has one type for both, and a field for which of them it is.
+#[derive(Clone, Copy)]
+pub struct KECCAK1600_XOF {
+    pub A: [u64; 25],
+    /// The rate in bytes
+    pub block_size: usize,
+    /// How many bytes of the block in `buf` are given
+    pub num: usize,
+    pub buf: [u8; 168],
+    ghost rate: { (0 < block_size) × (block_size ≤ 168) × (block_size % 8 ≡ 0) },
+    ghost room: { num ≤ block_size },
+}
+
+// ---- Bytes and lanes
+
+/// Writes `source` into `target` from `at` on.
+fn put(target: &mut [u8], at: usize, source: &[u8])
+    requires { at + length source.now ≤ length target.old }
+    ensures { target.new ≡ specs.paste at target.old source.now }
+{
+    target
+        .split_at_mut(at)
+        .1
+        .split_at_mut(source.len())
+        .0
+        .copy_from_slice(source);
+}
+
+/// The eight bytes at `at`, as a lane
+#[inline(always)]
+fn lane(bytes: &[u8], at: usize) -> u64
+    requires { at + 8 ≤ length bytes.now }
+    ensures { result ≡ of_little_endian (take 8 (drop at bytes.now)) }
+{
+    u64::from_le_bytes(copy_chunk_at::<u8, 8>(bytes, at))
+}
+
+/// Writes the first `r` bytes of a state into `out` from `at` on.
+fn put_lanes(a: &[u64; 25], out: &mut [u8], at: usize, r: usize)
+    requires { (r ≤ 200) × (r % 8 ≡ 0) }
+    requires fits { at + r ≤ length out.old }
+    ensures { out.new ≡ specs.paste at out.old (take r (specs.to_bytes a.now)) }
+{
+    let mut i = 0;
+    while i < r / 8 {
+        *chunk_at_mut::<u8, 8>(out, at + 8 * i) = a[i].to_le_bytes();
+        i += 1;
+    }
+}
+
+// ---- The sponge
+
+/// Adds one block to the state, and permutes it.
+fn absorb_block(a: &mut [u64; 25], block: &[u8])
+    requires { (length block.now ≤ 200) × (length block.now % 8 ≡ 0) }
+    ensures {
+        a.new ≡ specs.keccak_f
+          (specs.xor a.old (specs.of_bytes (block.now ++ replicate (200 - length block.now) 0)))
+    }
+{
+    let lanes = block.len() / 8;
+    let mut i = 0;
+    while i < lanes {
+        a[i] = a[i] ^ lane(block, 8 * i);
+        i += 1;
+    }
+    KeccakF1600(a);
+}
+
+/// Absorbs the whole blocks of `inp`, and returns how many bytes are left.
+pub fn SHA3_absorb(a: &mut [u64; 25], inp: &[u8], r: usize) -> usize
+    requires { (0 < r) × (r ≤ 200) × (r % 8 ≡ 0) }
+    ensures state { a.new ≡ specs.absorb r a.old inp.now (length inp.now / r) }
+    ensures rest { result ≡ length inp.now % r }
+{
+    let mut rest = inp;
+    'blocks: while r <= rest.len() {
+        let (block, others) = rest.split_at(r);
+        absorb_block(a, block);
+        rest = others;
+    }
+    rest.len()
+}
+
+/// A context for KECCAK[2 * bitlen], whose padding starts with the byte `pad`.
+fn ossl_sha3_init(pad: u8, bitlen: usize) -> KECCAK1600_CTX
+    requires { (128 ≤ bitlen) × (bitlen ≤ 512) × (bitlen % 32 ≡ 0) }
+    ensures {
+        (suffix : List ℕ) → specs.Domain suffix pad → specs.Absorbs (2 * bitlen) suffix [] result
+    }
+{
+    KECCAK1600_CTX {
+        A: [0; 25],
+        block_size: (1600 - 2 * bitlen) / 8,
+        pad: pad,
+        bufsz: 0,
+        buf: [0; 168],
+    }
+}
+
+pub fn SHA3_224_Init() -> KECCAK1600_CTX
+    ensures { specs.Absorbs 448 [ 0, 1 ] [] result }
+{
+    ossl_sha3_init(0x06, 224)
+}
+
+pub fn SHA3_256_Init() -> KECCAK1600_CTX
+    ensures { specs.Absorbs 512 [ 0, 1 ] [] result }
+{
+    ossl_sha3_init(0x06, 256)
+}
+
+pub fn SHA3_384_Init() -> KECCAK1600_CTX
+    ensures { specs.Absorbs 768 [ 0, 1 ] [] result }
+{
+    ossl_sha3_init(0x06, 384)
+}
+
+pub fn SHA3_512_Init() -> KECCAK1600_CTX
+    ensures { specs.Absorbs 1024 [ 0, 1 ] [] result }
+{
+    ossl_sha3_init(0x06, 512)
+}
+
+pub fn SHAKE128_Init() -> KECCAK1600_CTX
+    ensures { specs.Absorbs 256 [ 1, 1, 1, 1 ] [] result }
+{
+    ossl_sha3_init(0x1f, 128)
+}
+
+pub fn SHAKE256_Init() -> KECCAK1600_CTX
+    ensures { specs.Absorbs 512 [ 1, 1, 1, 1 ] [] result }
+{
+    ossl_sha3_init(0x1f, 256)
+}
+
+/// Appends `inp` to the message.
+pub fn ossl_sha3_update(c: &mut KECCAK1600_CTX, inp: &[u8])
+    ensures {
+        (capacity : ℕ) (suffix message : List ℕ) →
+          specs.Absorbs capacity suffix message c.old →
+          specs.Absorbs capacity suffix (message ++ inp.now) c.new
+    }
+{
+    let r = c.block_size;
+    let num = c.bufsz;
+    if inp.len() < r - num {
+        put(&mut c.buf, num, inp);
+        c.bufsz = num + inp.len();
+        return;
+    }
+    let mut rest = inp;
+    if num != 0 {
+        let (first, others) = inp.split_at(r - num);
+        put(&mut c.buf, num, first);
+        absorb_block(&mut c.A, c.buf.split_at(r).0);
+        rest = others;
+    }
+    let left = SHA3_absorb(&mut c.A, rest, r);
+    put(&mut c.buf, 0, rest.split_at(rest.len() - left).1);
+    c.bufsz = left;
+}
+
+/// Pads the message, and absorbs the last block. The result gives the output.
+pub fn sha3_pad_absorb(c: &KECCAK1600_CTX) -> KECCAK1600_XOF
+    ensures {
+        (capacity : ℕ) (suffix message : List ℕ) →
+          specs.Absorbs capacity suffix message c.now →
+          specs.Squeezes capacity suffix message [] result
+    }
+{
+    let r = c.block_size;
+    let num = c.bufsz;
+    let mut buf = [0; 168];
+    put(&mut buf, 0, c.buf.split_at(num).0);
+    buf[num] = c.pad;
+    buf[r - 1] = buf[r - 1] | 0x80;
+    let mut a = c.A;
+    absorb_block(&mut a, buf.split_at(r).0);
+    put_lanes(&a, &mut buf, 0, r);
+    KECCAK1600_XOF {
+        A: a,
+        block_size: r,
+        num: 0,
+        buf: buf,
+    }
+}
+
+/// Writes the next bytes of the output into `out`.
+pub fn ossl_sha3_squeeze(c: &mut KECCAK1600_XOF, out: &mut [u8])
+    ensures size { length out.new ≡ length out.old }
+    ensures output {
+        (capacity : ℕ) (suffix message given : List ℕ) →
+          specs.Squeezes capacity suffix message given c.old →
+          specs.Squeezes capacity suffix message (given ++ out.new) c.new
+    }
+{
+    let r = c.block_size;
+    let num = c.num;
+    let len = out.len();
+    if len <= r - num {
+        put(out, 0, c.buf.split_at(num).1.split_at(len).0);
+        c.num = num + len;
+        return;
+    }
+    put(out, 0, c.buf.split_at(num).1.split_at(r - num).0);
+    let mut at = r - num;
+    'blocks: while r < len - at {
+        KeccakF1600(&mut c.A);
+        put_lanes(&c.A, out, at, r);
+        at += r;
+    }
+    KeccakF1600(&mut c.A);
+    put_lanes(&c.A, &mut c.buf, 0, r);
+    put(out, at, c.buf.split_at(len - at).0);
+    c.num = len - at;
+}
+
+/// Pads the message, and fills `out` with the start of the output. For SHA-3, `out` has the length of a
+/// digest.
+pub fn ossl_sha3_final(c: &KECCAK1600_CTX, out: &mut [u8])
+    ensures {
+        (capacity : ℕ) (suffix message : List ℕ) →
+          specs.Absorbs capacity suffix message c.now →
+          out.new ≡ specs.keccak capacity message suffix (length out.old)
+    }
+{
+    let mut output = sha3_pad_absorb(c);
+    ossl_sha3_squeeze(&mut output, out);
+}
+
+// ---- Whole messages
+
+/// The SHA3-224 digest of `data`
+pub fn SHA3_224(data: &[u8]) -> [u8; 28]
+    ensures { result ≡ specs.sha3_224 «data».now }
+{
+    let mut c = SHA3_224_Init();
+    ossl_sha3_update(&mut c, data);
+    let mut md = [0; 28];
+    ossl_sha3_final(&c, &mut md);
+    md
+}
+
+/// The SHA3-256 digest of `data`
+pub fn SHA3_256(data: &[u8]) -> [u8; 32]
+    ensures { result ≡ specs.sha3_256 «data».now }
+{
+    let mut c = SHA3_256_Init();
+    ossl_sha3_update(&mut c, data);
+    let mut md = [0; 32];
+    ossl_sha3_final(&c, &mut md);
+    md
+}
+
+/// The SHA3-384 digest of `data`
+pub fn SHA3_384(data: &[u8]) -> [u8; 48]
+    ensures { result ≡ specs.sha3_384 «data».now }
+{
+    let mut c = SHA3_384_Init();
+    ossl_sha3_update(&mut c, data);
+    let mut md = [0; 48];
+    ossl_sha3_final(&c, &mut md);
+    md
+}
+
+/// The SHA3-512 digest of `data`
+pub fn SHA3_512(data: &[u8]) -> [u8; 64]
+    ensures { result ≡ specs.sha3_512 «data».now }
+{
+    let mut c = SHA3_512_Init();
+    ossl_sha3_update(&mut c, data);
+    let mut md = [0; 64];
+    ossl_sha3_final(&c, &mut md);
+    md
+}
+
+/// Fills `out` with the SHAKE128 output for `data`, whose length is that of `out`.
+pub fn SHAKE128(data: &[u8], out: &mut [u8])
+    ensures { out.new ≡ specs.shake128 «data».now (length out.old) }
+{
+    let mut c = SHAKE128_Init();
+    ossl_sha3_update(&mut c, data);
+    ossl_sha3_final(&c, out);
+}
+
+/// Fills `out` with the SHAKE256 output for `data`, whose length is that of `out`.
+pub fn SHAKE256(data: &[u8], out: &mut [u8])
+    ensures { out.new ≡ specs.shake256 «data».now (length out.old) }
+{
+    let mut c = SHAKE256_Init();
+    ossl_sha3_update(&mut c, data);
+    ossl_sha3_final(&c, out);
+}

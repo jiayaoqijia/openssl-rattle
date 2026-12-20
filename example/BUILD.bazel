@@ -10,5 +10,6 @@ rattle_binary(
         "//crypto/hkdf_sha2:hkdf_sha2",
         "//crypto/hmac_sha2:hmac_sha2",
         "//crypto/sha256:sha256",
+        "//crypto/sha3:sha3",
     ],
 )

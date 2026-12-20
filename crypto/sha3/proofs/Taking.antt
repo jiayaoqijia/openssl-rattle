@@ -1,0 +1,174 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Lemmas on the message: it goes into the state block by block, and in pieces of any length.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.sha3.crate.proofs.Lists use paste-front
+from Rattle.sha3.crate.proofs.Padding use fill, length-fill, padding-is
+from Rattle.sha3.specs.Fips use absorb, absorbed, block, keccak_f, of_bytes, padded, padding, rate, xor
+from Rattle.sha3.specs.Internal use Absorbs, Domain, paste
+from Rattle.sha3.types use KECCAK1600_CTX
+from native.List use
+    drop, drop-append, drop-append_of_le, drop_of_length-le, length, length-append, length-drop, replicate,
+    take, take-append_of_le, take-length
+from native.Nat use div-add-mod, mod-lt, mul-div_cancel_left
+from std.List use List, ◌++◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Blocks
+
+-- One more block
+pub next-block : (r : ℕ) (start message rest front s s2 : List ℕ) (k : ℕ) →
+    rest ≡ drop (r * k) message → front ≡ take r rest → length front ≡ r → s ≡ absorb r start message k →
+    s2 ≡ keccak_f (xor s (of_bytes (front ++ replicate (200 - length front) 0))) →
+    s2 ≡ absorb r start message (k + 1)
+next-block r start message rest front s s2 k is_rest is_front size so_far is =
+    is
+    ∙ ap₂ (λ it n. keccak_f (xor it (of_bytes (front ++ replicate (200 - n) 0)))) so_far size
+    ∙ ap (λ it. keccak_f (xor (absorb r start message k) (of_bytes (it ++ replicate (200 - r) 0))))
+      (is_front ∙ ap (take r) is_rest)
+    ∙ ap (absorb r start message) {x = suc k} (omega only)
+
+-- The state after `k` blocks doesn't depend on what follows them.
+pub absorb-prefix : (r : ℕ) (start front back : List ℕ) (k : ℕ) → r * k ≤ length front →
+    absorb r start (front ++ back) k ≡ absorb r start front k
+absorb-prefix r start front back zero below = refl
+absorb-prefix r start front back (suc k) below =
+    let same : block r (front ++ back) k ≡ block r front k =
+      ap (take r) (drop-append_of_le (r * k) front back (omega only below))
+      ∙ take-append_of_le r (drop (r * k) front) back (omega only (below, length-drop (r * k) front)) in
+    ap₂ (λ s bytes. keccak_f (xor s (of_bytes (bytes ++ replicate (200 - r) 0))))
+      (absorb-prefix r start front back k (omega only below)) same
+
+-- Absorbing can stop after `k` blocks, and go on from that state.
+pub absorb-more : (r : ℕ) (start front back : List ℕ) (k j : ℕ) → length front ≡ r * k →
+    absorb r (absorb r start front k) back j ≡ absorb r start (front ++ back) (k + j)
+absorb-more r start front back k zero size =
+    sym (ap (absorb r start (front ++ back)) {y = k} (omega only)
+      ∙ absorb-prefix r start front back k (omega only size))
+absorb-more r start front back k (suc j) size =
+    let same : drop (r * j) back ≡ drop (r * (k + j)) (front ++ back) =
+      sym (drop-append (r * (k + j)) front back
+        ∙ ap₂ ◌++◌ (drop_of_length-le front (omega only size))
+          (ap (λ n. drop n back) {y = r * j} (omega only size))) in
+    ap₂ (λ s bytes. keccak_f (xor s (of_bytes (take r bytes ++ replicate (200 - r) 0))))
+      (absorb-more r start front back k j size) same
+    ∙ ap (absorb r start (front ++ back)) {x = suc (k + j)} (omega only)
+
+-- ---- A context takes a piece
+
+-- A short piece only goes into the buffer.
+pub taken-short : {capacity : ℕ} {suffix message : List ℕ} {c : KECCAK1600_CTX} (piece : List ℕ)
+    (c2 : KECCAK1600_CTX) → Absorbs capacity suffix message c → length c.buf ≡ 168 → c.block_size ≤ 168 →
+    c.bufsz + length piece < c.block_size →
+    c2.A ≡ c.A → c2.block_size ≡ c.block_size → c2.pad ≡ c.pad → c2.bufsz ≡ c.bufsz + length piece →
+    c2.buf ≡ paste c.bufsz c.buf piece → Absorbs capacity suffix (message ++ piece) c2
+taken-short {suffix} {message} {c} piece c2 held size small short is_A is_r is_pad is_num is_buf =
+    let r = c.block_size in
+    let k = held.blocks in
+    record {
+      blocks = k;
+      state = is_A ∙ held.state ∙ sym (absorb-prefix r (replicate 25 0) message piece k (omega only held.size))
+        ∙ ap (λ n. absorb n (replicate 25 0) (message ++ piece) k) (sym is_r);
+      size = length-append message piece ∙ ap (λ n. n + length piece) held.size
+        ∙ sym (ap₂ (λ n m. n * k + m) is_r is_num ∙ omega only);
+      rest = ap₂ take is_num is_buf ∙ paste-front c.bufsz c.buf piece (omega only (size, small, short))
+        ∙ ap (λ it. it ++ piece) held.rest
+        ∙ sym (drop-append_of_le (r * k) message piece (omega only held.size))
+        ∙ ap (λ n. drop (n * k) (message ++ piece)) (sym is_r);
+      is_rate = is_r ∙ held.is_rate;
+      is_pad = rw is_pad held.is_pad;
+    }
+
+-- The message so far is whole blocks. The code absorbs those of the next piece, and what follows them goes
+-- into the buffer.
+pub taken-blocks : {capacity : ℕ} {suffix : List ℕ} (message piece s buffer : List ℕ) (k : ℕ)
+    (c2 : KECCAK1600_CTX) →
+    let r = c2.block_size in
+    let count = length piece / r in
+    0 < r → r ≤ length buffer → length message ≡ r * k → s ≡ absorb r (replicate 25 0) message k →
+    r ≡ rate capacity → Domain suffix c2.pad → c2.A ≡ absorb r s piece count →
+    c2.bufsz ≡ length piece % r → c2.buf ≡ paste 0 buffer (drop (length piece - c2.bufsz) piece) →
+    Absorbs capacity suffix (message ++ piece) c2
+taken-blocks message piece s buffer k c2 some room whole is_s is_rate is_pad is_A is_num is_buf =
+    let r = c2.block_size in
+    let count = length piece / r in
+    let tail = drop (length piece - c2.bufsz) piece in
+    let split : r * count + length piece % r ≡ length piece = div-add-mod (length piece) r in
+    let short : length piece % r < r = mod-lt (length piece) some in
+    let place : length piece - c2.bufsz ≡ r * count = omega only (split, is_num) in
+    let size : length tail ≡ c2.bufsz =
+      length-drop (length piece - c2.bufsz) piece ∙ omega only (split, is_num) in
+    record {
+      blocks = k + count;
+      state = is_A ∙ ap (λ it. absorb r it piece count) is_s
+        ∙ absorb-more r (replicate 25 0) message piece k count whole;
+      size = length-append message piece ∙ omega only (whole, split, is_num);
+      rest =
+        ap₂ take {y = 0 + length tail} (omega only size) is_buf
+        ∙ paste-front 0 buffer tail (omega only (size, is_num, short, room))
+        ∙ ap (λ n. drop n piece) place
+        ∙ sym (drop-append (r * (k + count)) message piece
+          ∙ ap₂ ◌++◌ (drop_of_length-le message (omega only whole))
+            (ap (λ n. drop n piece) {y = r * count} (omega only whole)));
+      is_rate = is_rate;
+      is_pad = is_pad;
+    }
+
+-- The start of the piece fills the buffer, whose block goes into the state first.
+pub taken-filled : {capacity : ℕ} {suffix message : List ℕ} {c : KECCAK1600_CTX} (first buffer front s : List ℕ) →
+    (held : Absorbs capacity suffix message c) → length c.buf ≡ 168 → c.block_size ≤ 168 →
+    c.bufsz + length first ≡ c.block_size → buffer ≡ paste c.bufsz c.buf first →
+    front ≡ take c.block_size buffer →
+    s ≡ keccak_f (xor c.A (of_bytes (front ++ replicate (200 - length front) 0))) →
+    (length (message ++ first) ≡ c.block_size * (held.blocks + 1))
+    × (s ≡ absorb c.block_size (replicate 25 0) (message ++ first) (held.blocks + 1))
+taken-filled {message} {c} first buffer front s held room small fills is_buffer is_front is_s =
+    let r = c.block_size in
+    let k = held.blocks in
+    let all = message ++ first in
+    let size : length all ≡ r * (k + 1) =
+      length-append message first ∙ omega only (held.size, fills) in
+    let kept : front ≡ drop (r * k) all =
+      is_front
+      ∙ ap₂ take (sym fills) is_buffer
+      ∙ paste-front c.bufsz c.buf first (omega only (room, small, fills))
+      ∙ ap (λ it. it ++ first) held.rest
+      ∙ sym (drop-append_of_le (r * k) message first (omega only held.size)) in
+    let whole : length front ≡ r = ap length kept ∙ length-drop (r * k) all ∙ omega only size in
+    (size,
+      next-block r (replicate 25 0) all (drop (r * k) all) front c.A s k refl
+        (sym (take-length front) ∙ ap₂ take whole kept) whole
+        (held.state ∙ sym (absorb-prefix r (replicate 25 0) message first k (omega only held.size))) is_s)
+
+-- ---- The last block
+
+pub taken-all : {capacity : ℕ} {suffix message : List ℕ} {c : KECCAK1600_CTX} (last s : List ℕ) →
+    Absorbs capacity suffix message c → c.bufsz < c.block_size → length c.buf ≡ 168 → c.block_size ≤ 168 →
+    last ≡ take c.bufsz c.buf ++ fill c.pad (c.block_size - 1 - c.bufsz) →
+    s ≡ keccak_f (xor c.A (of_bytes (last ++ replicate (200 - length last) 0))) →
+    s ≡ absorbed c.block_size suffix message
+taken-all {suffix} {message} {c} last s held short room small is_last is_s =
+    let r = c.block_size in
+    let k = held.blocks in
+    let free = r - 1 - c.bufsz in
+    let all = padded r suffix message in
+    let is_fill : padding r suffix (length message) ≡ fill c.pad free =
+      padding-is r k c.bufsz (length message) c.pad suffix held.is_pad held.size short in
+    let size : length all ≡ r * (k + 1) =
+      length-append message (padding r suffix (length message))
+      ∙ ap (λ it. length message + length it) is_fill
+      ∙ omega only (length-fill c.pad free, held.size, short) in
+    let kept : last ≡ drop (r * k) all =
+      is_last ∙ ap₂ ◌++◌ held.rest (sym is_fill)
+      ∙ sym (drop-append_of_le (r * k) message (padding r suffix (length message)) (omega only held.size)) in
+    let whole : length last ≡ r = ap length kept ∙ length-drop (r * k) all ∙ omega only size in
+    let blocks : k + 1 ≡ length all / r =
+      sym (ap (λ n. n / r) size ∙ mul-div_cancel_left (k + 1) (omega only short)) in
+    next-block r (replicate 25 0) all (drop (r * k) all) last c.A s k refl
+      (sym (take-length last) ∙ ap₂ take whole kept) whole
+      (held.state
+        ∙ sym (absorb-prefix r (replicate 25 0) message (padding r suffix (length message)) k
+          (omega only held.size))) is_s
+    ∙ ap (absorb r (replicate 25 0) all) blocks

@@ -1,0 +1,282 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Lemmas on the output: it comes out of the state block by block, and in pieces of any length.
+
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.sha3.crate.proofs.Lists use length-paste, paste-front, paste-more
+from Rattle.sha3.specs.Fips use absorb, absorbed, keccak, keccak_f, padded, rate, squeeze, to_bytes
+from Rattle.sha3.specs.Internal use paste, Squeezes, turns
+from Rattle.sha3.types use KECCAK1600_XOF
+from native.List use
+    drop, drop-append, drop-take, drop_of_length-le, get_elem?, length, length-append, length-drop, length-replicate,
+    length-take_of_le, replicate, take, take-append-drop, take-append_of_le, take-take
+from native.Nat use div-add-mod, mod-lt
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lengths
+
+pub length-to_bytes : (a : List ℕ) → length (to_bytes a) ≡ 8 * length a
+length-to_bytes [] = refl
+length-to_bytes (w ∷ rest) = omega only (length-to_bytes rest)
+
+-- A permutation gives 25 lanes, whatever it gets.
+length-absorb : (r : ℕ) (message : List ℕ) (k : ℕ) → length (absorb r (replicate 25 0) message k) ≡ 25
+length-absorb r message zero = length-replicate 25 0
+length-absorb r message (suc k) = refl
+
+pub length-absorbed : (r : ℕ) (suffix message : List ℕ) → length (absorbed r suffix message) ≡ 25
+length-absorbed r suffix message =
+    length-absorb r (padded r suffix message) (length (padded r suffix message) / r)
+
+pub length-block : (r : ℕ) (s : List ℕ) → r ≤ 200 → length s ≡ 25 → length (take r (to_bytes s)) ≡ r
+length-block r s small size = length-take_of_le r (to_bytes s) (omega only (small, size, length-to_bytes s))
+
+pub length-squeeze : (r : ℕ) (s : List ℕ) (k : ℕ) → r ≤ 200 → length s ≡ 25 →
+    length (squeeze r s k) ≡ r * k
+length-squeeze r s zero small size = omega only
+length-squeeze r s (suc k) small size =
+    length-append (take r (to_bytes s)) (squeeze r (keccak_f s) k)
+    ∙ omega only (length-block r s small size, length-squeeze r (keccak_f s) k small refl)
+
+-- ---- Lists
+
+take-past : (front back : List ℕ) (n : ℕ) → take (length front + n) (front ++ back) ≡ front ++ take n back
+take-past [] back n = ap (λ m. take m back) {y = n} (omega only)
+take-past (x ∷ front) back n =
+    ap (λ m. take m (x ∷ front ++ back)) {y = suc (length front + n)} (omega only)
+    ∙ ap (λ it. x ∷ it) (take-past front back n)
+
+-- ---- A state as bytes
+
+-- The bytes of one more lane
+lane-bytes : (a : List ℕ) (i : ℕ) {w : ℕ} → get_elem? a i ≡ some w →
+    take (8 * (i + 1)) (to_bytes a) ≡ take (8 * i) (to_bytes a) ++ little_endian 8 w
+lane-bytes [] i is = absurd (grind only is)
+lane-bytes (v ∷ rest) zero {w} is =
+    ap (little_endian 8) (let same : v ≡ w = grind only is in same)
+lane-bytes (v ∷ rest) (suc i) {w} is =
+    ap (λ n. take n (little_endian 8 v ++ to_bytes rest)) {y = 8 + 8 * (i + 1)} (omega only)
+    ∙ take-past (little_endian 8 v) (to_bytes rest) (8 * (i + 1))
+    ∙ ap (λ it. little_endian 8 v ++ it) (lane-bytes rest i is)
+    ∙ ap (λ it. it ++ little_endian 8 w) (sym (take-past (little_endian 8 v) (to_bytes rest) (8 * i)))
+    ∙ ap (λ n. take n (little_endian 8 v ++ to_bytes rest) ++ little_endian 8 w)
+      {x = 8 + 8 * i} {y = 8 * suc i} (omega only)
+
+pub lane-written : (a old out new : List ℕ) (at i : ℕ) {w : ℕ} → get_elem? a i ≡ some w →
+    at + 8 * (i + 1) ≤ length old → length a ≡ 25 → i < 25 →
+    out ≡ paste at old (take (8 * i) (to_bytes a)) →
+    new ≡ take (at + 8 * i) out ++ little_endian 8 w ++ drop (at + 8 * i + 8) out →
+    new ≡ paste at old (take (8 * (i + 1)) (to_bytes a))
+lane-written a old out new at i {w} is fits size inside so_far is_new =
+    let front = take (8 * i) (to_bytes a) in
+    let bytes = little_endian 8 w in
+    let long : length front ≡ 8 * i =
+      length-take_of_le (8 * i) (to_bytes a) (omega only (size, inside, length-to_bytes a)) in
+    is_new
+    ∙ append_assoc (take (at + 8 * i) out) bytes (drop (at + 8 * i + 8) out)
+    ∙ ap (λ n. take (at + n) out ++ (bytes ++ drop (at + n + 8) out)) (sym long)
+    ∙ ap (λ it. paste (at + length front) it bytes) so_far
+    ∙ paste-more at old front bytes (omega only (long, fits))
+    ∙ ap (paste at old) (sym (lane-bytes a i is))
+
+-- ---- Blocks
+
+-- A permutation before the others is one after them.
+pub turn-first : (k : ℕ) (s : List ℕ) → turns k (keccak_f s) ≡ turns (suc k) s
+turn-first zero s = refl
+turn-first (suc k) s = ap keccak_f (turn-first k s)
+
+pub turns-add : (j k : ℕ) (s : List ℕ) → turns j (turns k s) ≡ turns (k + j) s
+turns-add zero k s = ap (λ n. turns n s) {x = k} (omega only)
+turns-add (suc j) k s = ap keccak_f (turns-add j k s) ∙ ap (λ n. turns n s) {x = suc (k + j)} (omega only)
+
+-- The output is the first `k` blocks, and then those from the state after `k` permutations.
+pub squeeze-more : (r : ℕ) (s : List ℕ) (k j : ℕ) →
+    squeeze r s (k + j) ≡ squeeze r s k ++ squeeze r (turns k s) j
+squeeze-more r s zero j = ap (squeeze r s) {y = j} (omega only)
+squeeze-more r s (suc k) j =
+    ap (squeeze r s) {y = suc (k + j)} (omega only)
+    ∙ ap (λ it. take r (to_bytes s) ++ it)
+      (squeeze-more r (keccak_f s) k j
+      ∙ ap (λ it. squeeze r (keccak_f s) k ++ squeeze r it j) (turn-first k s))
+    ∙ sym (append_assoc (take r (to_bytes s)) (squeeze r (keccak_f s) k) (squeeze r (turns (suc k) s) j))
+
+-- One more block
+pub squeeze-next : (r : ℕ) (s : List ℕ) (k : ℕ) →
+    squeeze r s (suc k) ≡ squeeze r s k ++ take r (to_bytes (turns k s))
+squeeze-next r s k =
+    ap (squeeze r s) {x = suc k} {y = k + 1} (omega only) ∙ squeeze-more r s k 1
+    ∙ ap (λ it. squeeze r s k ++ it) (append-nil (take r (to_bytes (turns k s))))
+
+-- More blocks than n bytes need don't change those n bytes.
+enough : (r : ℕ) (s : List ℕ) (n k j : ℕ) → r ≤ 200 → length s ≡ 25 → n ≤ r * k →
+    take n (squeeze r s (k + j)) ≡ take n (squeeze r s k)
+enough r s n k j small size below =
+    ap (take n) (squeeze-more r s k j)
+    ∙ take-append_of_le n (squeeze r s k) (squeeze r (turns k s) j)
+      (omega only (below, length-squeeze r s k small size))
+
+pub any-count : (r : ℕ) (s : List ℕ) (n k j : ℕ) → r ≤ 200 → length s ≡ 25 → n ≤ r * k → n ≤ r * j →
+    take n (squeeze r s k) ≡ take n (squeeze r s j)
+any-count r s n k j small size first second =
+    sym (enough r s n k j small size first)
+    ∙ ap (λ m. take n (squeeze r s m)) (omega only)
+    ∙ enough r s n j k small size second
+
+-- The definition takes n / r + 1 blocks, but any number will do that has n bytes.
+pub keccak-is : (capacity r : ℕ) (message suffix : List ℕ) (n k : ℕ) → r ≡ rate capacity → 0 < r → r ≤ 200 →
+    n ≤ r * k → take n (squeeze r (absorbed r suffix message) k) ≡ keccak capacity message suffix n
+keccak-is capacity r message suffix n k is_rate filled small below =
+    any-count r (absorbed r suffix message) n k (n / r + 1) small (length-absorbed r suffix message) below
+      (omega only (div-add-mod n r, mod-lt n filled))
+    ∙ ap (λ m. take n (squeeze m (absorbed m suffix message) (n / m + 1))) is_rate
+
+-- ---- A context gives a piece
+
+-- What is given so far, and then the rest of the buffer's block and `k` more blocks, up to their first
+-- `length piece` bytes
+pub given-more : {capacity : ℕ} {suffix message given : List ℕ} {c : KECCAK1600_XOF} (piece : List ℕ)
+    (k : ℕ) → Squeezes capacity suffix message given c → 0 < c.block_size → c.block_size ≤ 168 →
+    c.num ≤ c.block_size → length piece ≤ c.block_size - c.num + c.block_size * k →
+    piece ≡ take (length piece)
+      (drop c.num (take c.block_size c.buf) ++ squeeze c.block_size (keccak_f c.A) k) →
+    given ++ piece ≡ keccak capacity message suffix (length (given ++ piece))
+given-more {capacity} {suffix} {message} {given} {c} piece k held filled small inside below is_piece =
+    let r = c.block_size in
+    let s = absorbed r suffix message in
+    let t = held.turned in
+    let n = length given in
+    let blocks = squeeze r s (t + 1 + k) in
+    let before = squeeze r s t in
+    let now = take r (to_bytes c.A) in
+    let after = squeeze r (keccak_f c.A) k in
+    let long : length before ≡ r * t =
+      length-squeeze r s t (omega only small) (length-absorbed r suffix message) in
+    let all : blocks ≡ (before ++ now) ++ after =
+      squeeze-more r s (t + 1) k
+      ∙ ap₂ (λ front state. front ++ squeeze r state k)
+        (ap (squeeze r s) {x = t + 1} {y = suc t} (omega only) ∙ squeeze-next r s t
+          ∙ ap (λ it. before ++ take r (to_bytes it)) (sym held.state))
+        (ap (λ m. turns m s) {y = suc t} (omega only) ∙ ap keccak_f (sym held.state)) in
+    let back = drop n (before ++ now) ++ after in
+    let start : given ≡ take n (before ++ now) =
+      held.output
+      ∙ sym (keccak-is capacity r message suffix n (suc t) held.is_rate filled (omega only small)
+        (omega only (held.size, inside)))
+      ∙ ap (take n) (squeeze-next r s t ∙ ap (λ it. before ++ take r (to_bytes it)) (sym held.state)) in
+    let rest : drop n (before ++ now) ≡ drop c.num (take r c.buf) =
+      drop-append n before now
+      ∙ ap₂ ◌++◌ (drop_of_length-le before (omega only (long, held.size)))
+        (ap₂ drop (omega only (long, held.size)) (sym held.kept)) in
+    let cut : blocks ≡ given ++ back =
+      all
+      ∙ ap (λ it. it ++ after) (sym (take-append-drop n (before ++ now)))
+      ∙ append_assoc (take n (before ++ now)) (drop n (before ++ now)) after
+      ∙ ap (λ it. it ++ back) (sym start) in
+    let size : length (given ++ piece) ≡ n + length piece = length-append given piece in
+    ap (λ it. given ++ it)
+      (is_piece ∙ ap (λ it. take (length piece) (it ++ after)) (sym rest))
+    ∙ sym (take-past given back (length piece))
+    ∙ ap₂ take (sym size) (sym cut)
+    ∙ keccak-is capacity r message suffix (length (given ++ piece)) (t + 1 + k) held.is_rate filled
+      (omega only small) (omega only (size, held.size, inside, below))
+
+-- The buffer has enough.
+pub given-short : {capacity : ℕ} {suffix message given : List ℕ} {c : KECCAK1600_XOF} (old piece : List ℕ)
+    (c2 : KECCAK1600_XOF) → Squeezes capacity suffix message given c → 0 < c.block_size →
+    c.block_size ≤ 168 → length c.buf ≡ 168 → c.num ≤ c.block_size → length old ≤ c.block_size - c.num →
+    piece ≡ paste 0 old (take (length old) (drop c.num c.buf)) →
+    c2.A ≡ c.A → c2.block_size ≡ c.block_size → c2.num ≡ c.num + length old → c2.buf ≡ c.buf →
+    Squeezes capacity suffix message (given ++ piece) c2
+given-short
+  {suffix} {message} {given} {c} old piece c2 held filled small room inside short is_piece is_A is_r is_num is_buf =
+    let r = c.block_size in
+    let n = length old in
+    let part = take n (drop c.num c.buf) in
+    let size : length part ≡ n =
+      length-take_of_le n (drop c.num c.buf) (omega only (short, small, room, inside, length-drop c.num c.buf)) in
+    let is_part : piece ≡ part =
+      is_piece ∙ ap (λ it. part ++ it) (drop_of_length-le old (omega only size)) ∙ append-nil part in
+    let long : length piece ≡ n = ap length is_part ∙ size in
+    let cut : part ≡ take (length piece) (drop c.num (take r c.buf) ++ []) =
+      ap (λ m. take m (drop c.num c.buf)) {y = min (length piece) (r - c.num)} (grind only (long, short))
+      ∙ sym (take-take (length piece) (r - c.num) (drop c.num c.buf))
+      ∙ ap (take (length piece)) (sym (drop-take c.num r c.buf) ∙ sym (append-nil (drop c.num (take r c.buf)))) in
+    record {
+      output = given-more piece 0 held filled small inside (omega only (long, short)) (is_part ∙ cut);
+      turned = held.turned;
+      state = is_A ∙ held.state ∙ ap (λ m. turns held.turned (absorbed m suffix message)) (sym is_r);
+      size = length-append given piece ∙ ap₂ ◌+◌ held.size long
+        ∙ sym (ap₂ (λ m num. m * held.turned + num) is_r is_num ∙ omega only);
+      kept = ap₂ take is_r is_buf ∙ held.kept ∙ sym (ap₂ (λ m a. take m (to_bytes a)) is_r is_A);
+      is_rate = is_r ∙ held.is_rate;
+    }
+
+-- The buffer holds the block of the state that is written there.
+pub block-kept : (r : ℕ) (a buffer new : List ℕ) → r ≤ 168 → length a ≡ 25 → length buffer ≡ 168 →
+    new ≡ paste 0 buffer (take r (to_bytes a)) → take r new ≡ take r (to_bytes a)
+block-kept r a buffer new small words room is =
+    let whole = length-block r a (omega only small) words in
+    ap₂ take {y = 0 + length (take r (to_bytes a))} (omega only whole) is
+    ∙ paste-front 0 buffer (take r (to_bytes a)) (omega only (whole, small, room))
+
+-- After what the buffer had come `k` whole blocks, and the start of one more. That one stays in the buffer.
+pub given-long : {capacity : ℕ} {suffix message given : List ℕ} {c : KECCAK1600_XOF}
+    (out piece a buffer : List ℕ) (k at : ℕ) (c2 : KECCAK1600_XOF) →
+    Squeezes capacity suffix message given c → 0 < c.block_size → c.block_size ≤ 168 → length c.A ≡ 25 →
+    length buffer ≡ 168 → c.num ≤ c.block_size →
+    at ≡ c.block_size - c.num + c.block_size * k → at ≤ length out → length out - at ≤ c.block_size →
+    take at out ≡ drop c.num (take c.block_size c.buf) ++ squeeze c.block_size (keccak_f c.A) k →
+    a ≡ turns k c.A → c2.A ≡ keccak_f a → c2.block_size ≡ c.block_size → c2.num ≡ length out - at →
+    c2.buf ≡ paste 0 buffer (take c.block_size (to_bytes c2.A)) →
+    piece ≡ paste at out (take (length out - at) c2.buf) →
+    Squeezes capacity suffix message (given ++ piece) c2
+given-long {suffix} {message} {given} {c} out piece a buffer k at c2 held filled small words room inside is_at
+    before few so_far is_a is_A is_r is_num is_buf is_piece =
+    let r = c.block_size in
+    let t = held.turned in
+    let last = length out - at in
+    let now = take r (to_bytes c2.A) in
+    let front = drop c.num (take r c.buf) in
+    let is_now : c2.A ≡ turns k (keccak_f c.A) = is_A ∙ ap keccak_f is_a ∙ sym (turn-first k c.A) in
+    let whole : length now ≡ r =
+      length-block r c2.A (omega only small) (ap length is_A) in
+    let is_kept : take r c2.buf ≡ now = block-kept r c2.A buffer c2.buf small (ap length is_A) room is_buf in
+    let is_last : take last c2.buf ≡ take last now =
+      ap (λ m. take m c2.buf) {y = min last r} (grind only few) ∙ sym (take-take last r c2.buf)
+      ∙ ap (take last) is_kept in
+    let size_last : length (take last c2.buf) ≡ last =
+      ap length is_last ∙ length-take_of_le last now (omega only (whole, few)) in
+    let start : List ℕ = front ++ squeeze r (keccak_f c.A) k in
+    let is_start : piece ≡ start ++ take last now =
+      is_piece
+      ∙ ap (λ it. take at out ++ it)
+        (ap (λ it. take last c2.buf ++ it) (drop_of_length-le out (omega only size_last))
+          ∙ append-nil (take last c2.buf) ∙ is_last)
+      ∙ ap (λ it. it ++ take last now) so_far in
+    let long : length piece ≡ length out =
+      ap length is_piece ∙ length-paste at out (take last c2.buf) (omega only (size_last, before)) in
+    let cut : start ++ take last now ≡ take (length piece) (front ++ squeeze r (keccak_f c.A) (suc k)) =
+      sym (ap₂ take {y = length start + last}
+          (omega only (long, before, ap length so_far, length-take_of_le at out before))
+          (ap (λ it. front ++ it)
+            (squeeze-next r (keccak_f c.A) k
+            ∙ ap (λ it. squeeze r (keccak_f c.A) k ++ take r (to_bytes it)) (sym is_now))
+          ∙ sym (append_assoc front (squeeze r (keccak_f c.A) k) now))
+        ∙ take-past start now last) in
+    record {
+      output = given-more piece (suc k) held filled small inside (omega only (long, is_at, few, before))
+        (is_start ∙ cut);
+      turned = t + suc k;
+      state = is_A ∙ ap keccak_f (is_a ∙ ap (turns k) held.state ∙ turns-add k t (absorbed r suffix message))
+        ∙ ap (λ m. turns (suc (t + k)) (absorbed m suffix message)) (sym is_r)
+        ∙ ap (λ m. turns m (absorbed c2.block_size suffix message)) {x = suc (t + k)} (omega only);
+      size = length-append given piece ∙ ap₂ ◌+◌ held.size long
+        ∙ sym (ap₂ (λ m num. m * (t + suc k) + num) is_r is_num ∙ omega only (is_at, before, inside));
+      kept = ap (λ m. take m c2.buf) is_r ∙ is_kept ∙ ap (λ m. take m (to_bytes c2.A)) (sym is_r);
+      is_rate = is_r ∙ held.is_rate;
+    }

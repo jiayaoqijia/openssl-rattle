@@ -7,9 +7,9 @@ has the details.
 
 ## What is proved
 
-**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the twelve in `test`
-and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races between
-threads.
+**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the thirteen in
+`test` and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races
+between threads.
 
 - The proof covers a program with every crate below it, and with Rattle's standard library.
 - It reaches down to the x86-64 executable.
@@ -20,6 +20,13 @@ comes in one piece or in many. They also never panic, and always end. [`Fips.ant
 the standard as the proof reads it.
 
 **SHA-512, SHA-384, SHA-512/224 and SHA-512/256 do too**, with their own [`Fips.antt`](crypto/sha512/specs/Fips.antt).
+
+**SHA3-224, SHA3-256, SHA3-384, SHA3-512, SHAKE128 and SHAKE256 compute what FIPS 202 defines**, for every message of
+whole bytes that fits in memory. The message may come in many pieces of any length, also of 4 GiB and more, and SHAKE's
+output of any length may be taken in many pieces too. They never panic, and always end.
+[`Fips.antt`](crypto/sha3/specs/Fips.antt) is the standard as the proof reads it. It writes the five steps on lanes of
+64 bits, and [`Bits.antt`](crypto/sha3/proofs/Bits.antt) proves that they are the standard's steps on single bits.
+Messages that end inside a byte are left out.
 
 **HMAC with SHA-224, SHA-256, SHA-384 and SHA-512 computes what FIPS 198-1 defines**, for every key and every text. Its
 [`Fips.antt`](crypto/hmac_sha2/specs/Fips.antt) says what HMAC is for any hash, and the contracts fill in the proved ones.
@@ -58,7 +65,7 @@ A program of yours that uses these crates needs its own build, and gets its own 
 
 | Question | What there is instead |
 |:--|:--|
-| Are the results right, outside the eight proved crates? | OpenSSL's own vectors, 3,964 of them |
+| Are the results right, outside the nine proved crates? | OpenSSL's own vectors, 3,964 of them |
 | Can those other crates panic? A panic is defined behaviour | Nothing beyond the tests |
 | Does anything take the same time for every key? | Nothing is proved or measured. [This table](README.md#security) says what the source does. Removing CBC padding depends on the data |
 | Are keys erased after use? | They are not |

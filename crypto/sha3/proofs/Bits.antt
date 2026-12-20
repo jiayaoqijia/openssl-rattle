@@ -1,0 +1,175 @@
+-- Copyright 2026 The evm-rattle and openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The definition works on lanes of 64 bits. Here its five steps are those of section 3.2 on the single
+-- bits A[x, y, z], for x and y below 5 and z below 64. `rotl-moves` is from evm-rattle's Keccak-256.
+
+from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.sha3.crate.proofs.Lists use at-lanes
+from Rattle.sha3.specs.Fips use
+    chi, complement, iota, lane, offsets, parity, pi, rho, rotl, theta
+from native.Bits use
+    bit_xor-lt-two-pow, mul-two-pow-bit_or, test_bit, test_bit-bit_and, test_bit-bit_not,
+    test_bit-bit_or, test_bit-bit_xor, test_bit-div-two-pow, test_bit-mod-two-pow,
+    test_bit-mul-two-pow, two-pow-pos
+from native.Bool use leb, ltb
+from native.List use get_or, length
+from native.Nat use div-lt_iff_lt-mul, mod-eq_of_lt, pow-add
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- A rotation moves bit z to bit (z + n) modulo 64
+
+pub rotl-moves : (n w z : ℕ) → n < 64 → w < 2 ^ 64 → z < 64 → test_bit (rotl n w) ((z + n) % 64) ≡ test_bit w z
+rotl-moves n w z below small inside =
+    let i = (z + n) % 64 in
+    let low = w / 2 ^ (64 - n) in
+    let inner : i < 64 = omega only in
+    let whole : 2 ^ n * 2 ^ (64 - n) ≡ 2 ^ 64 =
+      sym (pow-add 2 n (64 - n)) ∙ ap (λ k. 2 ^ k) {y = 64} (omega only below) in
+    let fits : low < 2 ^ n = (div-lt_iff_lt-mul (two-pow-pos (64 - n))).1 (omega only (whole, small)) in
+    let none_above : test_bit w (64 + z) ≡ false =
+      ap (λ it. test_bit it (64 + z)) (omega only small) ∙ test_bit-mod-two-pow 64 w (64 + z) ∙ grind only in
+    let turned : test_bit (rotl n w) i ≡ (test_bit (w * 2 ^ n) i || test_bit low i) =
+      ap (λ it. test_bit (it % 2 ^ 64) i) (sym (mul-two-pow-bit_or n w low fits))
+      ∙ test_bit-mod-two-pow 64 (bit_or (w * 2 ^ n) low) i
+      ∙ grind only (test_bit-bit_or (w * 2 ^ n) low i, inner) in
+    let high : test_bit (w * 2 ^ n) i ≡ (leb n i && test_bit w (i - n)) = test_bit-mul-two-pow n w i in
+    let back : test_bit low i ≡ test_bit w (64 - n + i) = test_bit-div-two-pow (64 - n) w i in
+    let cases : (i ≡ z + n) ⊎ (i + 64 ≡ z + n) = omega only (below, inside) in
+    elim cases [
+      | inl stays ↦
+        let there : test_bit w (i - n) ≡ test_bit w z = ap (test_bit w) (omega only stays) in
+        let gone : test_bit w (64 - n + i) ≡ test_bit w (64 + z) = ap (test_bit w) (omega only (stays, below)) in
+        grind only (turned, high, back, there, gone, none_above, stays)
+      | inr wraps ↦
+        let there : test_bit w (64 - n + i) ≡ test_bit w z = ap (test_bit w) (omega only (wraps, below)) in
+        grind only (turned, high, back, there, wraps, inside)
+    ]
+
+-- So bit z of the result was at (z - n) modulo 64.
+pub rotl-from : (n w z : ℕ) → n < 64 → w < 2 ^ 64 → z < 64 →
+    test_bit (rotl n w) z ≡ test_bit w ((z + (64 - n)) % 64)
+rotl-from n w z below small inside =
+    let from = (z + (64 - n)) % 64 in
+    let back : (from + n) % 64 ≡ z = omega only (below, inside) in
+    ap (test_bit (rotl n w)) (sym back) ∙ rotl-moves n w from below small (omega only)
+
+-- ---- Bits
+
+-- Addition modulo 2
+abbrev pub add : Bool → Bool → Bool
+add false b = b
+add true b = not b
+
+abbrev pub bit : List ℕ → ℕ → ℕ → ℕ → Bool
+bit a x y z = test_bit (lane a x y) z
+
+pub xor-bit : (a b z : ℕ) → test_bit (bit_xor a b) z ≡ add (test_bit a z) (test_bit b z)
+xor-bit a b z = grind_qf only (test_bit-bit_xor a b z)
+
+-- A state's lanes have 64 bits.
+abbrev pub Words : List ℕ → Type 0
+Words a = (x y : ℕ) → lane a x y < 2 ^ 64
+
+-- ---- Section 3.2.1, algorithm 1. The sum of a column is C[x, z].
+
+abbrev pub column : List ℕ → ℕ → ℕ → Bool
+column a x z = add (add (add (add (bit a x 0 z) (bit a x 1 z)) (bit a x 2 z)) (bit a x 3 z)) (bit a x 4 z)
+
+parity-bit : (a : List ℕ) (x z : ℕ) → test_bit (parity a x) z ≡ column a x z
+parity-bit a x z =
+    let w : ℕ → ℕ = λ y. lane a x y in
+    let two = bit_xor (w 0) (w 1) in
+    let three = bit_xor two (w 2) in
+    let four = bit_xor three (w 3) in
+    xor-bit four (w 4) z
+    ∙ ap (λ b. add b (bit a x 4 z))
+      (xor-bit three (w 3) z
+        ∙ ap (λ b. add b (bit a x 3 z))
+          (xor-bit two (w 2) z ∙ ap (λ b. add b (bit a x 2 z)) (xor-bit (w 0) (w 1) z)))
+
+parity-small : (a : List ℕ) (x : ℕ) → Words a → parity a x < 2 ^ 64
+parity-small a x small =
+    both (both (both (both (small x 0) (small x 1)) (small x 2)) (small x 3)) (small x 4)
+  where
+    both : {v w : ℕ} → v < 2 ^ 64 → w < 2 ^ 64 → bit_xor v w < 2 ^ 64
+    both {v} {w} = bit_xor-lt-two-pow 64 v w
+
+-- A'[x, y, z] = A[x, y, z] + C[x - 1, z] + C[x + 1, z - 1]
+pub theta-bit : (a : List ℕ) (x y z : ℕ) → Words a → x < 5 → y < 5 → z < 64 →
+    bit (theta a) x y z
+      ≡ add (bit a x y z) (add (column a (x + 4) z) (column a (x + 1) ((z + 63) % 64)))
+theta-bit a x y z small left up deep =
+    let before = parity a (x + 4) in
+    let after = parity a (x + 1) in
+    ap (λ w. test_bit w z)
+      (at-lanes (λ x y. bit_xor (lane a x y) (bit_xor (parity a (x + 4)) (rotl 1 (parity a (x + 1))))) x y left up)
+    ∙ xor-bit (lane a x y) (bit_xor before (rotl 1 after)) z
+    ∙ ap (add (bit a x y z))
+      (xor-bit before (rotl 1 after) z
+        ∙ ap₂ add (parity-bit a (x + 4) z)
+          (rotl-from 1 after z (omega only) (parity-small a (x + 1) small) deep
+            ∙ parity-bit a (x + 1) ((z + 63) % 64)))
+
+-- ---- Section 3.2.2: A'[x, y, z] = A[x, y, z - offset], and the offsets are those of `Checks`
+
+all_below_64 : List ℕ → Bool
+all_below_64 [] = true
+all_below_64 (n ∷ rest) = ltb n 64 && all_below_64 rest
+
+one_below_64 : (list : List ℕ) (i : ℕ) → all_below_64 list ≡ true → get_or list i 0 < 64
+unfolding all_below_64
+one_below_64 [] i all = omega only
+one_below_64 (n ∷ rest) zero all = grind_qf only all
+one_below_64 (n ∷ rest) (suc i) all = one_below_64 rest i (grind_qf only all)
+
+offset-small : (x y : ℕ) → lane offsets x y < 64
+unfolding all_below_64
+offset-small x y = one_below_64 offsets (5 * (y % 5) + x % 5) refl
+
+pub rho-bit : (a : List ℕ) (x y z : ℕ) → Words a → x < 5 → y < 5 → z < 64 →
+    bit (rho a) x y z ≡ bit a x y ((z + (64 - lane offsets x y)) % 64)
+rho-bit a x y z small left up deep =
+    ap (λ w. test_bit w z) (at-lanes (λ x y. rotl (lane offsets x y) (lane a x y)) x y left up)
+    ∙ rotl-from (lane offsets x y) (lane a x y) z (offset-small x y) (small x y) deep
+
+-- ---- Section 3.2.3: A'[x, y, z] = A[x + 3 y, x, z]
+
+pub pi-bit : (a : List ℕ) (x y z : ℕ) → x < 5 → y < 5 →
+    bit (pi a) x y z ≡ bit a (x + 3 * y) x z
+pi-bit a x y z left up = ap (λ w. test_bit w z) (at-lanes (λ x y. lane a (x + 3 * y) x) x y left up)
+
+-- ---- Section 3.2.4: A'[x, y, z] = A[x, y, z] + (A[x + 1, y, z] + 1) * A[x + 2, y, z]
+
+pub chi-bit : (a : List ℕ) (x y z : ℕ) → Words a → x < 5 → y < 5 → z < 64 →
+    bit (chi a) x y z ≡ add (bit a x y z) (add (bit a (x + 1) y z) true && bit a (x + 2) y z)
+chi-bit a x y z small left up deep =
+    let next = lane a (x + 1) y in
+    let after = lane a (x + 2) y in
+    let flipped : test_bit (complement next) z ≡ not (test_bit next z) =
+      ap (λ w. test_bit (2 ^ 64 - 1 - w) z) (sym (mod-eq_of_lt (small (x + 1) y)))
+      ∙ test_bit-bit_not 64 next z ∙ grind_qf only deep in
+    ap (λ w. test_bit w z)
+      (at-lanes (λ x y. bit_xor (lane a x y) (bit_and (complement (lane a (x + 1) y)) (lane a (x + 2) y)))
+        x y left up)
+    ∙ xor-bit (lane a x y) (bit_and (complement next) after) z
+    ∙ grind_qf only (test_bit-bit_and (complement next) after z, flipped)
+
+-- ---- Section 3.2.5: A'[0, 0, z] = A[0, 0, z] + RC[z], and the other lanes stay
+
+pub iota-bit : (a : List ℕ) (constant z : ℕ) → length a ≡ 25 →
+    bit (iota constant a) 0 0 z ≡ add (bit a 0 0 z) (test_bit constant z)
+iota-bit [] constant z size = absurd (omega only size)
+iota-bit (first ∷ rest) constant z size = xor-bit first constant z
+
+kept : (a : List ℕ) (constant i : ℕ) → 0 < i → get_or (iota constant a) i 0 ≡ get_or a i 0
+kept [] constant i past = refl
+kept (first ∷ rest) constant zero past = absurd (omega only past)
+kept (first ∷ rest) constant (suc i) past = refl
+
+pub iota-others : (a : List ℕ) (constant x y : ℕ) → x < 5 → y < 5 → 0 < x + y →
+    lane (iota constant a) x y ≡ lane a x y
+iota-others a constant x y left up past = kept a constant (5 * (y % 5) + x % 5) (omega only (left, up, past))

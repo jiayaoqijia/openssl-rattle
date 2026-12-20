@@ -1,0 +1,333 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers to the goals that the default tactic leaves.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Bits
+pub mod Checks
+pub mod Giving
+pub mod Lists
+pub mod Mixing
+pub mod Padding
+pub mod Permutation
+pub mod Round
+pub mod Taking
+pub mod Vectors
+
+from Prim.Native.Nat use bit_or, bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sha3.crate.needs use
+    SHA3_absorb-blocks-preserved-goal, absorb_block-loop-i-init-goal, absorb_block-loop-i-preserved-goal,
+    absorb_block-returns-goal, ossl_sha3_squeeze-blocks-init-goal, ossl_sha3_squeeze-blocks-preserved-goal,
+    ossl_sha3_squeeze-returns-clause-output-goal, ossl_sha3_squeeze-returns-then-len-r-clause-output-goal,
+    ossl_sha3_update-returns-goal, ossl_sha3_update-returns-then-len-r-goal, put-returns-goal,
+    put_lanes-loop-i-init-goal, put_lanes-loop-i-preserved-goal, sha3_pad_absorb-returns-goal
+from Rattle.sha3.crate.proofs.Giving use
+    block-kept, given-long, given-short, lane-written, length-block, squeeze-next, turn-first
+from Rattle.sha3.crate.proofs.Lists use paste-front, put-is
+from Rattle.sha3.crate.proofs.Mixing use mixed, part, part-next, part-start
+from Rattle.sha3.crate.proofs.Padding use fill, filled
+from Rattle.sha3.crate.proofs.Taking use next-block, taken-all, taken-blocks, taken-filled, taken-short
+from Rattle.sha3.specs.Fips use absorb, keccak_f, of_bytes, squeeze, to_bytes, xor
+from Rattle.sha3.specs.Internal use Absorbs, paste, Squeezes, turns
+from Rattle.sha3.types use KECCAK1600_CTX, KECCAK1600_XOF
+from native.List use
+    drop, drop-drop, drop-replicate, drop-take, length, length-drop, length-set, length-take_of_le, replicate, set,
+    take, take-append-drop, take-length
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = auto
+
+-- ---- Bytes and lanes
+
+pub put-returns {𝓁} : put-returns-goal {𝓁}
+put-returns known =
+    known.end-target
+    ∙ put-is known.args.target.old known.args.source.now known.borrow-split_at_mut.new
+      known.split_at_mut.result.0.old known.split_at_mut.result.0.new known.split_at_mut.result.1.old
+      known.split_at_mut.result.1.new known.split_at_mut-2.result.0.new known.split_at_mut-2.result.1.old
+      known.split_at_mut-2.result.1.new known.args.at known.len.result known.len.ensures.value
+      known.split_at_mut.ensures.front known.split_at_mut.ensures.rest known.split_at_mut.ensures.writes_back
+      known.end-value-2.0 known.split_at_mut-2.ensures.rest
+      (known.end-value-2.1.0 ∙ known.split_at_mut-2.ensures.writes_back)
+      (known.end-value.0 ∙ known.copy_from_slice.ensures.value) known.end-value.1.0
+
+pub put_lanes-loop-i-init {𝓁} : put_lanes-loop-i-init-goal {𝓁}
+put_lanes-loop-i-init known =
+    let at = known.args.at in
+    let out = known.args.out.old in
+    (omega only, sym (take-append-drop at out) ∙ ap (λ n. take at out ++ drop n out) {y = at + 0} (omega only))
+
+pub put_lanes-loop-i-preserved {𝓁} : put_lanes-loop-i-preserved-goal {𝓁}
+put_lanes-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let at = known.args.at in
+    let a = known.args.a.now in
+    let old = known.args.out.old in
+    let eight = known.to_le_bytes-chunk_at_mut.range-length in
+    (omega only (known.i.is, known.loop-i-test.is),
+      lane-written a old known.loop-i.out known.borrow-chunk_at_mut.new at i known.element-a.is
+        (omega only (known.loop-i-test.is, known.requires.fits)) known.ranges.a-length
+        (omega only (known.loop-i-test.is, known.requires.unnamed-1.0)) known.loop-i.invariant.1
+        (known.chunk_at_mut.ensures.after (ap length known.end-value ∙ eight)
+          ∙ ap (λ it. take (at + 8 * i) known.loop-i.out ++ it ++ drop (at + 8 * i + 8) known.loop-i.out)
+            (known.end-value ∙ known.to_le_bytes-chunk_at_mut.ensures.value))
+      ∙ ap (λ n. paste at old (take (8 * n) (to_bytes a))) (sym known.i.is))
+
+-- ---- The message
+
+pub absorb_block-loop-i-init {𝓁} : absorb_block-loop-i-init-goal {𝓁}
+absorb_block-loop-i-init known =
+    (omega only, known.ranges.a-length, part-start known.args.a.old known.args.block.now)
+
+pub absorb_block-loop-i-preserved {𝓁} : absorb_block-loop-i-preserved-goal {𝓁}
+absorb_block-loop-i-preserved known =
+    let i = known.loop-i.i in
+    let a = known.loop-i.a in
+    let block = known.args.block.now in
+    let size = known.loop-i.invariant.1 in
+    let inside : i < length a =
+      omega only (size, known.loop-i-test.is, known.lanes.is, known.len.ensures.value, known.requires) in
+    (omega only (known.i.is, known.loop-i-test.is),
+      length-set a i (bit_xor known.element-a.value known.lane.result) ∙ size,
+      λ j.
+        part-next known.args.a.old block a i j inside known.loop-i.invariant.2 known.element-a.is
+          known.lane.ensures.value
+        ∙ ap (λ n. part known.args.a.old block n j) (sym known.i.is))
+
+pub absorb_block-returns {𝓁} : absorb_block-returns-goal {𝓁}
+absorb_block-returns known =
+    let block = known.args.block.now in
+    let is_lanes : known.lanes.result ≡ length block / 8 =
+      known.lanes.is ∙ ap (λ n. n / 8) known.len.ensures.value in
+    let all : known.loop-i.i ≡ length block / 8 =
+      omega only (known.loop-i-test.is, known.loop-i.invariant.0, is_lanes) in
+    known.KeccakF1600.ensures.value
+    ∙ ap keccak_f
+      (mixed known.args.a.old block known.loop-i.a known.loop-i.i (200 - length block)
+        known.loop-i.invariant.1 known.requires.1 all known.loop-i.invariant.2)
+
+pub SHA3_absorb-blocks-preserved {𝓁} : SHA3_absorb-blocks-preserved-goal {𝓁}
+SHA3_absorb-blocks-preserved known =
+    let r = known.args.r in
+    let message = known.args.inp.now in
+    let rest = known.blocks.rest.now in
+    let block = known.split_at-block.result.0.now in
+    let others = known.split_at-block.result.1.now in
+    let (k, size, is_rest, so_far) = known.blocks.invariant in
+    let is_others : others ≡ drop (r * (k + 1)) message =
+      known.split_at-block.ensures.rest ∙ ap (drop r) is_rest ∙ drop-drop r (r * k) message
+      ∙ ap (λ n. drop n message) (omega only) in
+    let enough : r ≤ length rest = omega only (known.blocks-test.is, known.len.ensures.value) in
+    (k + 1,
+      omega only (ap length is_others, length-drop (r * (k + 1)) message, size, enough),
+      is_others,
+      next-block r known.args.a.old message rest block known.blocks.a known.borrow-absorb_block.new k is_rest
+        known.split_at-block.ensures.front
+        (ap length known.split_at-block.ensures.front ∙ length-take_of_le r rest enough) so_far
+        known.absorb_block.ensures.value)
+
+pub ossl_sha3_update-returns-then-len-r {𝓁} : ossl_sha3_update-returns-then-len-r-goal {𝓁}
+ossl_sha3_update-returns-then-len-r known capacity suffix message held =
+    let c = known.args.c.old in
+    let piece = known.args.inp.now in
+    let is_rate = known.ranges.c-invariant.rate in
+    let is_len : known.len-then-len-r.result ≡ length piece = known.len-then-len-r.ensures.value in
+    let after : KECCAK1600_CTX = record {
+      A = c.A; block_size = c.block_size; pad = c.pad; bufsz = c.bufsz + known.len-then-len-r.result;
+      buf = known.borrow-put.new; } in
+    subst (Absorbs capacity suffix (message ++ piece)) (sym known.end-c)
+      (taken-short piece after held known.ranges.c-buf-length is_rate.1
+        (omega only (known.if-len-r.is, known.len.ensures.value)) refl refl refl (ap (λ n. c.bufsz + n) is_len)
+        known.put.ensures.value)
+
+pub ossl_sha3_update-returns {𝓁} : ossl_sha3_update-returns-goal {𝓁}
+ossl_sha3_update-returns known capacity suffix message held =
+    let c = known.args.c.old in
+    let r = c.block_size in
+    let num = c.bufsz in
+    let piece = known.args.inp.now in
+    let rest = known.if-num-ne0.rest.now in
+    let is_rate = known.ranges.c-invariant.rate in
+    let room = known.ranges.c-invariant.room in
+    let after : KECCAK1600_CTX = record {
+      A = known.borrow-SHA3_absorb.new; block_size = r; pad = c.pad; bufsz = known.SHA3_absorb-left.result;
+      buf = known.borrow-put-2.new; } in
+    let finish : (m : List ℕ) (k : ℕ) → length known.if-num-ne0.c-buf ≡ 168 → length m ≡ r * k
+        → known.if-num-ne0.c-A ≡ absorb r (replicate 25 0) m k → Absorbs capacity suffix (m ++ rest) after
+      = λ m k size whole is_s.
+        taken-blocks m rest known.if-num-ne0.c-A known.if-num-ne0.c-buf k after is_rate.0
+          (omega only (size, is_rate.1)) whole is_s held.is_rate held.is_pad
+          known.SHA3_absorb-left.ensures.state known.SHA3_absorb-left.ensures.rest
+          (known.put-2.ensures.value
+            ∙ ap (paste 0 known.if-num-ne0.c-buf)
+              (known.split_at-2.ensures.rest
+                ∙ ap (λ n. drop (n - known.SHA3_absorb-left.result) rest) known.len-2.ensures.value)) in
+    let all : Absorbs capacity suffix (message ++ piece) after = elim known.if-num-ne0.branch [
+      | inl way ↦
+        let first = way.split_at-first.result.0.now in
+        let is_first = way.split_at-first.ensures.front in
+        let fills : num + length first ≡ r =
+          omega only (known.if-len-r.is, known.len.ensures.value, room, ap length is_first,
+            length-take_of_le (r - num) piece (omega only (known.if-len-r.is, known.len.ensures.value))) in
+        let (whole, is_s) = taken-filled first way.borrow-put-then-num-ne0.new way.split_at.result.0.now
+          way.borrow-absorb_block.new held known.ranges.c-buf-length is_rate.1 fills
+          way.put-then-num-ne0.ensures.value way.split_at.ensures.front way.absorb_block.ensures.value in
+        let both : (message ++ first) ++ rest ≡ message ++ piece =
+          append_assoc message first rest
+          ∙ ap (λ it. message ++ it)
+            (ap₂ ◌++◌ is_first (ap (λ it. it.now) way.rest-is ∙ way.split_at-first.ensures.rest)
+            ∙ take-append-drop (r - num) piece) in
+        subst (λ m. Absorbs capacity suffix m after) both
+          (finish (message ++ first) (held.blocks + 1)
+            (ap length way.c-buf-is ∙ way.ranges-returned-c-buf.c-buf-length) whole (way.c-A-is ∙ is_s))
+      | inr way ↦
+        subst (λ it. Absorbs capacity suffix (message ++ it) after) (ap (λ it. it.now) way.rest-is)
+          (finish message held.blocks (ap length way.c-buf-is ∙ known.ranges.c-buf-length)
+            (omega only (held.size, way.if-num-ne0.is)) (way.c-A-is ∙ held.state))
+    ] in
+    subst (Absorbs capacity suffix (message ++ piece)) (sym known.end-c) all
+
+-- ---- The output
+
+pub sha3_pad_absorb-returns {𝓁} : sha3_pad_absorb-returns-goal {𝓁}
+unfolding replicate
+sha3_pad_absorb-returns known capacity suffix message held =
+    let c = known.args.c.now in
+    let r = c.block_size in
+    let num = c.bufsz in
+    let is_rate = known.ranges.c-invariant.rate in
+    let room = known.ranges.c-invariant.room in
+    let rest = take num c.buf in
+    let size : length rest ≡ num =
+      length-take_of_le num c.buf (omega only (known.ranges.c-buf-length, room, is_rate.1)) in
+    let buffer : known.borrow-put.new ≡ rest ++ replicate (r - num + (168 - r)) 0 =
+      known.put.ensures.value
+      ∙ ap (paste 0 (replicate 168 0)) known.split_at.ensures.front
+      ∙ ap (λ it. rest ++ it)
+        (drop-replicate (0 + length rest) 168 0
+        ∙ ap (λ n. replicate n 0) {y = r - num + (168 - r)} (omega only (size, room, is_rate.1))) in
+    let last = known.split_at-2.result.0.now in
+    let is_last : last ≡ rest ++ fill c.pad (r - 1 - num) =
+      known.split_at-2.ensures.front
+      ∙ filled suffix rest known.borrow-put.new c.pad num r (168 - r) known.element-buf-2.value held.is_pad
+        (sym size) room buffer known.element-buf-2.is in
+    let marked : List ℕ =
+      set (set known.borrow-put.new num c.pad) (r - 1) (bit_or known.element-buf-2.value 0x80) in
+    let is_marked : length marked ≡ 168 =
+      length-set (set known.borrow-put.new num c.pad) (r - 1) (bit_or known.element-buf-2.value 0x80)
+      ∙ length-set known.borrow-put.new num c.pad ∙ known.ranges-returned-buf.buf-length in
+    record {
+      output = refl;
+      turned = 0;
+      state = taken-all last known.borrow-absorb_block.new held room known.ranges.c-buf-length is_rate.1 is_last
+        known.absorb_block.ensures.value;
+      size = omega only;
+      kept = block-kept r known.borrow-absorb_block.new marked known.borrow-put_lanes.new is_rate.1
+        known.ranges-returned-a.a-length is_marked known.put_lanes.ensures.value;
+      is_rate = held.is_rate;
+    }
+
+pub ossl_sha3_squeeze-returns-then-len-r-clause-output {𝓁} :
+    ossl_sha3_squeeze-returns-then-len-r-clause-output-goal {𝓁}
+ossl_sha3_squeeze-returns-then-len-r-clause-output known capacity suffix message given held =
+    let c = known.args.c.old in
+    let out = known.args.out.old in
+    let is_rate = known.ranges.c-invariant.rate in
+    let is_len = known.len-len.ensures.value in
+    let after : KECCAK1600_XOF = record {
+      A = c.A; block_size = c.block_size; num = c.num + known.len-len.result; buf = c.buf; } in
+    subst (Squeezes capacity suffix message (given ++ known.args.out.new)) (sym known.end-c)
+      (given-short out known.args.out.new after held is_rate.0 is_rate.1 known.ranges.c-buf-length
+        known.ranges.c-invariant.room (omega only (known.if-len-r.is, is_len))
+        (known.end-out ∙ known.put.ensures.value
+          ∙ ap (paste 0 out)
+            (known.split_at-then-len-r.ensures.front ∙ ap₂ take is_len known.split_at.ensures.rest))
+        refl refl (ap (λ n. c.num + n) is_len) refl)
+
+pub ossl_sha3_squeeze-blocks-init {𝓁} : ossl_sha3_squeeze-blocks-init-goal {𝓁}
+ossl_sha3_squeeze-blocks-init known =
+    let c = known.args.c.old in
+    let r = c.block_size in
+    let out = known.args.out.old in
+    let is_rate = known.ranges.c-invariant.rate in
+    let room = known.ranges.c-invariant.room in
+    let rest = drop c.num (take r c.buf) in
+    let is_put : known.borrow-put-2.new ≡ paste 0 out rest =
+      known.put-2.ensures.value
+      ∙ ap (paste 0 out)
+        (known.split_at-3.ensures.front ∙ ap (take (r - c.num)) known.split_at-2.ensures.rest
+        ∙ sym (drop-take c.num r c.buf)) in
+    let size : length rest ≡ r - c.num =
+      length-drop c.num (take r c.buf)
+      ∙ ap (λ n. n - c.num)
+        (length-take_of_le r c.buf (omega only (is_rate.1, known.ranges.c-buf-length))) in
+    let short : r - c.num < length out = omega only (known.if-len-r.is, known.len-len.ensures.value) in
+    (0,
+      omega only known.at.is,
+      omega only (known.at.is, short, known.borrow-put-2.length),
+      known.borrow-put-2.length,
+      refl,
+      refl,
+      ap₂ take {y = 0 + length rest} (omega only (known.at.is, size)) is_put
+        ∙ paste-front 0 out rest (omega only (size, short))
+        ∙ sym (append-nil rest))
+
+pub ossl_sha3_squeeze-blocks-preserved {𝓁} : ossl_sha3_squeeze-blocks-preserved-goal {𝓁}
+ossl_sha3_squeeze-blocks-preserved known =
+    let c = known.args.c.old in
+    let r = c.block_size in
+    let is_rate = known.ranges.c-invariant.rate in
+    let (k, is_at, before, size, _, is_A, so_far) = known.blocks.invariant in
+    let out = known.blocks.out in
+    let at = known.blocks.at in
+    let a = known.borrow-KeccakF1600.new in
+    let now = take r (to_bytes a) in
+    let front = drop c.num (take r c.buf) in
+    let is_a : a ≡ turns (k + 1) c.A =
+      known.KeccakF1600.ensures.value ∙ ap keccak_f is_A ∙ ap (λ n. turns n c.A) {x = suc k} (omega only) in
+    let whole : length now ≡ r =
+      length-block r a (omega only is_rate.1) (ap length known.KeccakF1600.ensures.value) in
+    let room : at + r < length out =
+      omega only (known.blocks-test.is, known.len-len.ensures.value, size, before) in
+    (k + 1,
+      omega only (known.at-2.is, is_at),
+      omega only (known.at-2.is, room, known.borrow-put_lanes.length),
+      known.borrow-put_lanes.length ∙ size,
+      refl,
+      is_a,
+      ap₂ take {y = at + length now} (omega only (known.at-2.is, whole)) known.put_lanes.ensures.value
+        ∙ paste-front at out now (omega only (whole, room))
+        ∙ ap (λ it. it ++ now) so_far
+        ∙ append_assoc front (squeeze r (keccak_f c.A) k) now
+        ∙ ap (λ it. front ++ it)
+          (ap (λ it. squeeze r (keccak_f c.A) k ++ take r (to_bytes it))
+            (known.KeccakF1600.ensures.value ∙ ap keccak_f is_A ∙ sym (turn-first k c.A))
+          ∙ sym (squeeze-next r (keccak_f c.A) k)
+          ∙ ap (squeeze r (keccak_f c.A)) {x = suc k} (omega only)))
+
+pub ossl_sha3_squeeze-returns-clause-output {𝓁} : ossl_sha3_squeeze-returns-clause-output-goal {𝓁}
+ossl_sha3_squeeze-returns-clause-output known capacity suffix message given held =
+    let c = known.args.c.old in
+    let r = c.block_size in
+    let is_rate = known.ranges.c-invariant.rate in
+    let (k, is_at, before, size, _, is_A, so_far) = known.blocks.invariant in
+    let out = known.blocks.out in
+    let at = known.blocks.at in
+    let is_len : known.len-len.result ≡ length out = known.len-len.ensures.value ∙ sym size in
+    let after : KECCAK1600_XOF = record {
+      A = known.borrow-KeccakF1600-2.new; block_size = r; num = known.len-len.result - at;
+      buf = known.borrow-put_lanes-2.new; } in
+    subst (Squeezes capacity suffix message (given ++ known.args.out.new)) (sym known.end-c)
+      (given-long out known.args.out.new known.blocks.c-A c.buf k at after held is_rate.0 is_rate.1
+        known.ranges.c-A-length known.ranges.c-buf-length known.ranges.c-invariant.room is_at
+        (omega only before) (omega only (known.blocks-test.is, is_len)) so_far is_A
+        known.KeccakF1600-2.ensures.value refl (ap (λ n. n - at) is_len) known.put_lanes-2.ensures.value
+        (known.end-out ∙ known.put-3.ensures.value
+          ∙ ap (paste at out)
+            (known.split_at-4.ensures.front ∙ ap (λ n. take (n - at) known.borrow-put_lanes-2.new) is_len)))

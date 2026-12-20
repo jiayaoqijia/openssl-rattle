@@ -1,0 +1,50 @@
+-- Copyright 2026 The evm-rattle and openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The two tables of the definition are what the algorithms of FIPS 202 compute. This file is from
+-- evm-rattle's Keccak-256.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.sha3.specs.Fips use offsets, round_constants
+from native.Bool use leb
+from native.List use replicate, set
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- ---- Table 2 is what Algorithm 2 computes
+
+-- From (x, y) = (1, 0) on, step t gives lane (x, y) the offset (t + 1) * (t + 2) / 2 modulo 64, and goes
+-- to (y, 2 * x + 3 * y).
+pub walk : (steps t x y : ℕ) → List ℕ → List ℕ
+walk zero _ _ _ table = table
+walk (suc steps) t x y table =
+    walk steps (t + 1) y ((2 * x + 3 * y) % 5) (set table (5 * y + x) ((t + 1) * (t + 2) / 2 % 64))
+
+pub offsets-are_walked : offsets ≡ walk 24 0 1 0 (replicate 25 0)
+unfolding replicate walk
+offsets-are_walked = refl
+
+-- ---- The round constants are what Algorithms 5 and 6 compute
+
+-- The register R of Algorithm 5 after t steps. R[0] is the lowest bit, so putting a 0 in front doubles the
+-- number, and 0x71 has the bits 0, 4, 5 and 6.
+pub register : ℕ → ℕ
+register zero = 1
+register (suc t) = bit_xor (register t * 2 % 256) (cond (leb 128 (register t)) 0x71 0)
+
+pub rc : ℕ → ℕ
+rc t = register t % 2
+
+-- Bit 2 ^ j - 1 of RC is rc (j + 7 * i), for j from 0 to 6.
+pub constants : (count i : ℕ) → List ℕ
+constants zero _ = []
+constants (suc count) i =
+    (rc (7 * i) + 2 * rc (1 + 7 * i) + 2 ^ 3 * rc (2 + 7 * i) + 2 ^ 7 * rc (3 + 7 * i) + 2 ^ 15 * rc (4 + 7 * i)
+      + 2 ^ 31 * rc (5 + 7 * i)
+      + 2 ^ 63 * rc (6 + 7 * i))
+    ∷ constants count (i + 1)
+
+pub round_constants-are_computed : round_constants ≡ constants 24 0
+unfolding constants rc register
+round_constants-are_computed = refl

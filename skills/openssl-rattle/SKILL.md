@@ -1,13 +1,13 @@
 ---
 name: openssl-rattle
-description: "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2, HMAC, HKDF, the AES block cipher, AES-CTR and AES-GCM proved against FIPS 180-4, FIPS 198-1, RFC 5869, FIPS 197, NIST SP 800-38A and SP 800-38D. Use when Rattle code (.rt files) needs SHA-256, SHA-512, HMAC, HKDF, AES, AES-GCM or digests, or SHA-1, SHA-3, CMAC or PBKDF2, when porting code that calls libcrypto or uses the `sha2` crate, or when a proof has to say what a digest, a MAC, a derived key or an encrypted block is."
+description: "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2, SHA-3, HMAC, HKDF, the AES block cipher, AES-CTR and AES-GCM proved against FIPS 180-4, FIPS 202, FIPS 198-1, RFC 5869, FIPS 197, NIST SP 800-38A and SP 800-38D. Use when Rattle code (.rt files) needs SHA-256, SHA-512, SHA-3, SHAKE, HMAC, HKDF, AES, AES-GCM or digests, or SHA-1, CMAC or PBKDF2, when porting code that calls libcrypto or uses the `sha2` or `sha3` crate, or when a proof has to say what a digest, a MAC, a derived key or an encrypted block is."
 license: GPL-3.0-only
 ---
 
 # openssl-rattle
 
-Parts of OpenSSL's libcrypto in Rattle. SHA-2, HMAC and HKDF with it, and AES on one block, in counter mode and in GCM
-are proved correct. The rest is only memory safe.
+Parts of OpenSSL's libcrypto in Rattle. SHA-2, HMAC and HKDF with it, SHA-3 and SHAKE, and AES on one block, in counter
+mode and in GCM are proved correct. The rest is only memory safe.
 
 ## Set up
 
@@ -37,13 +37,14 @@ library checks it.
 |:--|:--|:--|
 | SHA-256, SHA-224 | `@openssl_rattle//crypto/sha256` | It computes what FIPS 180-4 defines, and never panics |
 | SHA-512, SHA-384, SHA-512/224, SHA-512/256 | `@openssl_rattle//crypto/sha512` | The same |
+| SHA3-224 to SHA3-512, SHAKE128, SHAKE256 | `@openssl_rattle//crypto/sha3` | It computes what FIPS 202 defines, and never panics |
 | HMAC with SHA-224, SHA-256, SHA-384 or SHA-512 | `@openssl_rattle//crypto/hmac_sha2` | It computes what FIPS 198-1 defines, and never panics |
 | HKDF with SHA-224, SHA-256, SHA-384 or SHA-512 | `@openssl_rattle//crypto/hkdf_sha2` | It computes what RFC 5869 defines, and never panics |
 | AES on one block of 16 bytes | `@openssl_rattle//crypto/aes_core` | It computes what FIPS 197 defines, and never panics |
 | AES in counter mode | `@openssl_rattle//crypto/aes_ctr` | It computes what NIST SP 800-38A defines, and never panics |
 | AES-GCM for a whole message, with a tag of 16 bytes | `@openssl_rattle//crypto/aes_gcm` | It computes what NIST SP 800-38D defines, and never panics |
-| Other hashes | `@openssl_rattle//crypto/evp/md` | Only that there is no undefined behaviour |
-| AES in its modes | `@openssl_rattle//crypto/evp/cipher` | The same as for other hashes |
+| SHA-1, or any hash by name | `@openssl_rattle//crypto/evp/md` | Only that there is no undefined behaviour |
+| AES in its modes | `@openssl_rattle//crypto/evp/cipher` | The same as for hashes by name |
 | HMAC with another hash, CMAC | `@openssl_rattle//crypto/hmac`, `@openssl_rattle//crypto/cmac` | The same |
 | GMAC, KMAC | `@openssl_rattle//providers/implementations/macs` | The same |
 | HKDF with another hash, TLS 1.3's KDF, PBKDF2 | `@openssl_rattle//providers/implementations/kdfs` | The same |
@@ -66,8 +67,31 @@ SHA256_Update(&mut c, b"bc");
 assert!(SHA256_Final(&c) == digest);
 ```
 
-`HMAC_SHA256(key, data)` works the same way, with `HMAC_SHA256_Init(key)`, `HMAC_SHA256_Update` and `HMAC_SHA256_Final`
-for texts in pieces. Compare a MAC that you received with one that you computed in constant time, and never with `==`.
+SHA-3 works the same way in one call. SHAKE fills a slice of any length, and can also give its output in pieces:
+
+```rattle
+use sha3::{SHA3_256, SHAKE256, SHAKE256_Init, ossl_sha3_squeeze, ossl_sha3_update, sha3_pad_absorb};
+
+let digest: [u8; 32] = SHA3_256(b"abc");
+let mut out = [0; 100];
+SHAKE256(b"abc", &mut out);
+
+let mut c = SHAKE256_Init();            // the message in pieces
+ossl_sha3_update(&mut c, b"a");
+ossl_sha3_update(&mut c, b"bc");
+let mut output = sha3_pad_absorb(&c);   // and the output too
+let mut first = [0; 60];
+ossl_sha3_squeeze(&mut output, &mut first);
+assert!(first[..] == out[..60]);
+```
+
+Finish a digest in pieces with `ossl_sha3_final(&c, &mut digest)`, where `digest` has exactly the digest's length. This
+is SHA-3 as NIST defines it. Ethereum's Keccak-256 pads differently and gives other digests, so don't use this one for
+it.
+
+`HMAC_SHA256(key, data)` works the same way as `SHA256`, with `HMAC_SHA256_Init(key)`, `HMAC_SHA256_Update` and
+`HMAC_SHA256_Final` for texts in pieces. Compare a MAC that you received with one that you computed in constant time,
+and never with `==`.
 
 `HKDF_SHA256` derives a key from a secret, and fills a slice of any length up to 255 * 32 bytes. It returns 1, or 0 if the
 slice is longer:
@@ -136,12 +160,16 @@ The names are OpenSSL's, but the proved functions return their results instead o
 
 `Rattle.sha256.specs` has `sha256` and `sha224`, the standard as functions from a list of bytes to a list of bytes.
 `SHA256(data)` gives `result ≡ sha256 data.now`. For the calls in pieces, `Holds iv256 message` says which message the
-context has taken so far. `Rattle.sha512.specs` has the same for SHA-512 and its variants. In `Rattle.hmac_sha2.specs`,
-`hmac H B key text` is HMAC with the hash `H` on blocks of `B` bytes, and `HMAC_SHA256(key, data)` gives
-`result ≡ hmac sha256 64 key.now data.now`. In `Rattle.hkdf_sha2.specs`, `hkdf HMAC HashLen salt ikm info L` is the
-first `L` bytes of HKDF's output. In `Rattle.aes_core.specs`, `encrypt key block` and `decrypt key block` are FIPS
-197's, and `Holds key rd_key rounds` says that an `AES_KEY` is the expansion of `key`. In `Rattle.aes_ctr.specs`,
-`ctr CIPH counter text` is the counter mode with the block cipher `CIPH`, such as `encrypt key`.
+context has taken so far. `Rattle.sha512.specs` has the same for SHA-512 and its variants. `Rattle.sha3.specs` has
+`sha3_256` and the other sizes, and `shake128` and `shake256`, which also take the length of the output. For pieces,
+`Absorbs 512 [ 1, 1, 1, 1 ] message` says that a context of SHAKE256 has taken `message`, and
+`Squeezes 512 [ 1, 1, 1, 1 ] message given` that its output has given `given`. Its field `output` says what those bytes
+are. In `Rattle.hmac_sha2.specs`, `hmac H B key text` is HMAC with the hash `H` on blocks of `B` bytes, and
+`HMAC_SHA256(key, data)` gives `result ≡ hmac sha256 64 key.now data.now`. In `Rattle.hkdf_sha2.specs`,
+`hkdf HMAC HashLen salt ikm info L` is the first `L` bytes of HKDF's output. In `Rattle.aes_core.specs`,
+`encrypt key block` and `decrypt key block` are FIPS 197's, and `Holds key rd_key rounds` says that an `AES_KEY` is the
+expansion of `key`. In `Rattle.aes_ctr.specs`, `ctr CIPH counter text` is the counter mode with the block cipher `CIPH`,
+such as `encrypt key`.
 
 In `Rattle.aes_gcm.specs`, `gcm_ae CIPH iv text aad` is the pair of the ciphertext and the tag, and
 `gcm_ad CIPH iv ciphertext aad tag` is `some` text or `none`. `Holds key gcm` says that an `AES_GCM_KEY` belongs to
@@ -177,6 +205,23 @@ pub fn file_key(secret: &[u8], salt: &[u8]) -> [u8; 32]
     let mut key = [0; 32];
     HKDF_SHA256(salt, secret, b"file key", &mut key);
     key
+}
+```
+
+```rattle
+ghost { from Rattle.sha3.specs use shake256 };
+
+pub fn two_keys(seed: &[u8]) -> ([u8; 32], [u8; 32])
+    ensures { result.0 ++ result.1 ≡ shake256 seed.now 64 }
+{
+    let mut c = SHAKE256_Init();
+    ossl_sha3_update(&mut c, seed);
+    let mut output = sha3_pad_absorb(&c);
+    let mut first = [0; 32];
+    let mut second = [0; 32];
+    ossl_sha3_squeeze(&mut output, &mut first);
+    ossl_sha3_squeeze(&mut output, &mut second);
+    (first, second)
 }
 ```
 
