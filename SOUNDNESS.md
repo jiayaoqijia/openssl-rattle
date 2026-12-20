@@ -7,7 +7,7 @@ has the details.
 
 ## What is proved
 
-**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the ten in `test`
+**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the twelve in `test`
 and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races between
 threads.
 
@@ -39,7 +39,18 @@ hide equal blocks and doesn't detect changes.
 
 **AES in counter mode computes what NIST SP 800-38A defines**, for every key, counter block and message, with the whole
 block as the counter. [`Nist.antt`](crypto/aes_ctr/specs/Nist.antt) is its section 6.5 and the counter of appendix B.1.
-Nothing checks that no counter block is used twice with a key, which the standard asks for. No other mode is proved.
+Nothing checks that no counter block is used twice with a key, which the standard asks for.
+
+**GHASH and AES-GCM compute what NIST SP 800-38D defines**, for every key of 128, 192 or 256 bits, and every text,
+additional data and IV whose length the standard supports. Other lengths are refused, and then nothing changes. The
+standard as the proof reads it is in two files, for [GHASH](crypto/ghash/specs/Nist.antt) and for
+[GCM](crypto/aes_gcm/specs/Nist.antt). Tags have 128 bits, and shorter ones are left out. `AES_GCM_open` returns the
+text if the tag is right. Otherwise it returns an error, and the buffer holds what it held before. Opening what was
+sealed gives the text back.
+
+Three things are not in those contracts. An IV that is used twice with a key breaks GCM completely, and nothing checks
+that. The contracts say what a tag is, and not that it can't be forged. And nothing says how long the comparison of two
+tags takes: the source reads all 16 bytes of both. No other mode is proved.
 
 A program of yours that uses these crates needs its own build, and gets its own proof.
 
@@ -47,7 +58,7 @@ A program of yours that uses these crates needs its own build, and gets its own 
 
 | Question | What there is instead |
 |:--|:--|
-| Are the results right, outside the six proved crates? | OpenSSL's own vectors, 3,964 of them |
+| Are the results right, outside the eight proved crates? | OpenSSL's own vectors, 3,964 of them |
 | Can those other crates panic? A panic is defined behaviour | Nothing beyond the tests |
 | Does anything take the same time for every key? | Nothing is proved or measured. [This table](README.md#security) says what the source does. Removing CBC padding depends on the data |
 | Are keys erased after use? | They are not |

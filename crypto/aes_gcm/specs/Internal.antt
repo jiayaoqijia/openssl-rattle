@@ -1,0 +1,23 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the code keeps for a key.
+
+from Prim.Native.Nat use ℕ
+from Rattle.aes_core.specs.Fips use encrypt
+from Rattle.aes_gcm.specs.Nist use len, subkey
+from Rattle.aes_gcm.types use AES_GCM_KEY
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+use Rattle.aes_core.specs.Internal as aes
+use Rattle.ghash.specs.Internal as ghash
+
+abbrev pub KeySize : List ℕ → Type 0
+KeySize k = (len k ≡ 128) ⊎ (len k ≡ 192) ⊎ (len k ≡ 256)
+
+-- `key` holds the AES key k, expanded, and is ready to multiply by the hash subkey of AES with k.
+
+pub record Holds (k : List ℕ) (key : AES_GCM_KEY) : Type 0 where
+  pub cipher : aes.Holds k key.aes.rd_key key.aes.rounds
+  pub hash : ghash.Holds (subkey (encrypt k)) key.ghash.powers

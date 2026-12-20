@@ -1,0 +1,17 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the code keeps for a key.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.ghash.specs.Nist use V
+from native.List use get_elem?
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- `powers` holds V_0 to V_127 of the standard's Algorithm 1 for Y = H. They are H times the first 128 powers of x.
+
+pub record Holds (H powers : List ℕ) : Type 0 where
+  pub each : (i : ℕ) → i < 128 → get_elem? powers i ≡ some (V (of_big_endian H) i)

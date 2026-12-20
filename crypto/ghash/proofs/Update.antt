@@ -1,0 +1,71 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- One round of `GHASH_update` takes the first block off what is left.
+
+from Prim.Native.Nat use bit_xor, suc, ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from Rattle.ghash.specs.Lemmas.Chain use pad-length, pad-more
+from Rattle.ghash.specs.Nist use blocks, chain, pad, times
+from native.List use
+    drop, drop_left, drop_of_length-le, length, length-drop, length-take_of_le, replicate, take, take-append-drop,
+    take_left, take_of_length-le
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+nothing : (l : List ℕ) → length l ≡ 0 → l ≡ []
+nothing [] none = refl
+nothing (x ∷ l) none = absurd (omega none)
+
+abbrev FirstBlock : (rest : List ℕ) (n : ℕ) → Type 0
+FirstBlock rest n =
+    (blocks rest ≡ suc (blocks (drop n rest)))
+    × (take 16 (pad rest) ≡ take n rest ++ replicate (16 - n) 0)
+    × (drop 16 (pad rest) ≡ pad (drop n rest))
+
+first-block : (rest : List ℕ) (n : ℕ) → length rest ≢ 0 →
+    ((length rest < 16) × (n ≡ length rest)) ⊎ ((16 ≤ length rest) × (n ≡ 16)) → FirstBlock rest n
+unfolding replicate
+first-block rest n some_left (inl (short, is)) =
+    let after : drop n rest ≡ [] = drop_of_length-le rest (omega is) in
+    let before : take n rest ≡ rest = take_of_length-le rest (omega is) in
+    let one : blocks rest ≡ 1 = omega (short, some_left) in
+    let size : length (pad rest) ≡ 16 = pad-length rest ∙ ap (λ m. 16 * m) one in
+      (one ∙ ap (λ l. suc (blocks l)) (sym after),
+        take_of_length-le (pad rest) {i = 16} (omega size)
+        ∙ ap₂ (λ l m. l ++ replicate m 0) (sym before) (omega (one, is)),
+        drop_of_length-le (pad rest) {i = 16} (omega size) ∙ ap pad (sym after))
+first-block rest n some_left (inr (long, is)) =
+    let before : List ℕ = take 16 rest in
+    let after : List ℕ = drop 16 rest in
+    let size : length before ≡ 16 = length-take_of_le 16 rest long in
+    let padded : pad rest ≡ before ++ pad after =
+      ap pad (sym (take-append-drop 16 rest)) ∙ pad-more before after size in
+    let same : drop 16 rest ≡ drop n rest = ap (λ m. drop m rest) (sym is) in
+      (omega (length-drop 16 rest, long) ∙ ap (λ l. suc (blocks l)) same,
+        ap (take 16) padded
+        ∙ ap (λ m. take m (before ++ pad after)) (sym size)
+        ∙ take_left before (pad after)
+        ∙ sym (append-nil before)
+        ∙ ap (λ m. take m rest ++ replicate (16 - m) 0) (sym is),
+        ap (drop 16) padded
+        ∙ ap (λ m. drop m (before ++ pad after)) (sym size)
+        ∙ drop_left before (pad after)
+        ∙ ap pad same)
+
+pub next : (H s : ℕ) (rest : List ℕ) (n : ℕ) → length rest ≢ 0 →
+    ((length rest < 16) × (n ≡ length rest)) ⊎ ((16 ≤ length rest) × (n ≡ 16)) →
+    chain H (times (bit_xor s (of_big_endian (take n rest ++ replicate (16 - n) 0))) H) (blocks (drop n rest))
+      (pad (drop n rest))
+      ≡ chain H s (blocks rest) (pad rest)
+unfolding chain
+next H s rest n some_left cut =
+    let first : FirstBlock rest n = first-block rest n some_left cut in
+      ap₂ (λ b l. chain H (times (bit_xor s (of_big_endian b)) H) (blocks (drop n rest)) l)
+        (sym first.1) (sym first.2)
+      ∙ ap (λ m. chain H s m (pad rest)) (sym first.0)
+
+pub ended : (H s : ℕ) (rest : List ℕ) → length rest ≡ 0 → chain H s (blocks rest) (pad rest) ≡ s
+unfolding chain
+ended H s rest none = ap (λ l. chain H s (blocks l) (pad l)) (nothing rest none)

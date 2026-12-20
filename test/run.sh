@@ -38,5 +38,7 @@ if [ -z "$bin" ]; then
     run hkdf_sha2_test "$d/evpkdf_hkdf.txt" "$d/evpkdf_tls13_kdf.txt"
     run aes_core_test "$d/evpciph_aes_common.txt"
     run aes_ctr_test "$d/evpciph_aes_common.txt"
+    run ghash_test
+    run aes_gcm_test "$d/evpciph_aes_common.txt"
 fi
 exit $status

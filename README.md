@@ -13,8 +13,8 @@
 <p align="center">
   <a href="#what-is-proved"><img src="https://img.shields.io/badge/proofs-machine--checked-brightgreen" alt="proofs: machine-checked" /></a>
   <img src="https://img.shields.io/badge/memory%20safety-proved-brightgreen" alt="memory safety: proved" />
-  <img src="https://img.shields.io/badge/SHA--2%2C%20HMAC%2C%20HKDF%20and%20AES%20blocks-proved%20against%20their%20standards-brightgreen" alt="SHA-2, HMAC, HKDF and AES blocks: proved against their standards" />
-  <a href="#tests"><img src="https://img.shields.io/badge/tests-7%2C018%20passed-blue" alt="tests: 7,018 passed" /></a>
+  <img src="https://img.shields.io/badge/SHA--2%2C%20HMAC%2C%20HKDF%20and%20AES--GCM-proved%20against%20their%20standards-brightgreen" alt="SHA-2, HMAC, HKDF and AES-GCM: proved against their standards" />
+  <a href="#tests"><img src="https://img.shields.io/badge/tests-7%2C807%20passed-blue" alt="tests: 7,807 passed" /></a>
   <a href="#security"><img src="https://img.shields.io/badge/status-research%2C%20unaudited-orange" alt="status: research, unaudited" /></a>
 </p>
 
@@ -45,13 +45,13 @@
 > audited this code for security, and the proofs say nothing about timing attacks. This isn't an OpenSSL release, and
 > the OpenSSL project has no part in it.
 
-The port keeps OpenSSL's structure, its names and its test vectors, so that you can read it beside the C code. The
-build proves that all of it is free of undefined behaviour, such as reading past the end of a buffer or using freed
-memory. SHA-2, HMAC, HKDF, the AES block cipher and its counter mode go further: they are proved to compute what their
-standards define.
+The port keeps OpenSSL's structure, its names and its test vectors, so that you can read it beside the C code. The build
+proves that all of it is free of undefined behaviour, such as reading past the end of a buffer or using freed memory.
+SHA-2, HMAC, HKDF and AES-GCM, with the AES block cipher and its counter mode, go further: they are proved to compute
+what their standards define.
 
 ```rust
-use aes_core::{AES_KEY, AES_encrypt, AES_set_encrypt_key};
+use aes_gcm::{AES_GCM_KEY, AES_GCM_seal};
 use hkdf_sha2::HKDF_SHA256;
 use hmac_sha2::HMAC_SHA256;
 use sha256::SHA256;
@@ -60,9 +60,9 @@ let digest = SHA256(b"abc");                // proved to be the digest that FIPS
 let mac = HMAC_SHA256(b"key", b"message");  // proved to be the MAC that FIPS 198-1 defines
 let mut key = [0; 32];
 HKDF_SHA256(b"salt", b"a secret", b"its use", &mut key);  // proved to be the key that RFC 5869 defines
-let mut schedule = AES_KEY::new();
-AES_set_encrypt_key(&key, 256, &mut schedule);
-let block = AES_encrypt(b"sixteen letters.", &schedule);  // proved to be the block that FIPS 197 defines
+let mut text = *b"a message of any length";
+let gcm = AES_GCM_KEY::new(&key).unwrap();
+let tag = AES_GCM_seal(&gcm, &[1; 12], b"", &mut text);  // proved to encrypt as SP 800-38D defines
 ```
 
 ## Features
@@ -109,6 +109,7 @@ every digest is right
 each secret has its own key
 the block comes back
 and so does the message
+a changed message is refused
 
 digest_test: 74 passed, 0 failed, 0 skipped
 cipher_test: 3206 passed, 0 failed, 1 skipped
@@ -120,6 +121,8 @@ hmac_sha2_test: 313 passed, 0 failed, 2 skipped
 hkdf_sha2_test: 883 passed, 0 failed, 5 skipped
 aes_core_test: 919 passed, 0 failed, 0 skipped
 aes_ctr_test: 311 passed, 0 failed, 0 skipped
+ghash_test: 301 passed, 0 failed, 0 skipped
+aes_gcm_test: 488 passed, 0 failed, 0 skipped
 ```
 
 ### Without Rattle
@@ -160,6 +163,21 @@ rattle_binary(
 
 ## What is proved
 
+```mermaid
+flowchart LR
+    src["<b>src</b><br/>code with contracts"] --> rattle["<b>rattle</b><br/>the compiler"]
+    specs["<b>specs</b><br/>the standard in AnTT"] --> rattle
+    rattle --> goals["proof goals"]
+    goals --> antt{"<b>AnTT</b><br/>the proof checker"}
+    proofs["<b>proofs</b><br/>answers to the goals"] --> antt
+    antt -- "each goal is proved" --> exe["x86-64 executable"]
+    antt -- "a goal is open" --> stop["no executable"]
+    classDef good fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
+    classDef bad fill:#ffe3e3,stroke:#c92a2a,color:#1b1b1b
+    class exe good
+    class stop bad
+```
+
 Rattle and its proof checker AnTT check each "proved" here on every build. "Tested" counts OpenSSL's own test cases
 that pass.
 
@@ -171,20 +189,23 @@ that pass.
 | [HKDF with SHA-224 to SHA-512](crypto/hkdf_sha2) | Proved | Proved | Proved against RFC 5869 | Specification, Timing, Erasure |
 | [AES on one block, with its key schedule](crypto/aes_core) | Proved | Proved | Proved against FIPS 197 | Specification, Timing, Erasure |
 | [AES in counter mode](crypto/aes_ctr) | Proved | Proved | Proved against SP 800-38A | Specification, Timing, Erasure, Counters |
+| [GHASH](crypto/ghash) | Proved | Proved | Proved against SP 800-38D | Specification, Timing, Erasure |
+| [AES-GCM for a whole message](crypto/aes_gcm) | Proved | Proved | Proved against SP 800-38D | Specification, Timing, Erasure, IVs |
 | [Other hashes](crypto/evp/md) | Proved | No claim | Tested: 74 | Timing, Erasure |
 | [AES in all its modes](crypto/evp/cipher) | Proved | No claim | Tested: 3,206 | Timing, Erasure, Padding, Early output |
 | [HMAC by name](crypto/hmac), [CMAC](crypto/cmac), [GMAC, KMAC](providers/implementations/macs) | Proved | No claim | Tested: 70 | Timing, Erasure |
 | [HKDF by name, TLS 1.3's KDF, PBKDF2](providers/implementations/kdfs) | Proved | No claim | Tested: 614 | Timing, Erasure |
 
-- **Specification**: the proof is about the standard as `specs/Fips.antt` or `specs/Rfc.antt` in each folder states it.
-  If that file is wrong, the proof is of the wrong thing.
+- **Specification**: the proof is about the standard as `Fips.antt`, `Rfc.antt` or `Nist.antt` in each folder's `specs`
+  states it. If that file is wrong, the proof is of the wrong thing.
 - **Timing**: nothing is proved or measured. [Security](#security) says what the source does.
 - **Erasure**: keys and messages stay in memory after use.
 - **Counters**: counter mode gives a text away if a counter block is used twice with a key. Nothing checks that.
+- **IVs**: an IV that is used twice with a key breaks GCM completely. Nothing checks that. See [below](#aes-gcm).
 - **Padding**: when CBC removes its padding, the time depends on the decrypted data, as in OpenSSL. Authenticate the
   ciphertext before you decrypt it.
-- **Early output**: GCM hands out decrypted data before `EVP_CipherFinal_ex` checks the tag, as in OpenSSL. Use none of
-  it until that call returns 1.
+- **Early output**: this GCM hands out decrypted data before `EVP_CipherFinal_ex` checks the tag, as in OpenSSL. Use
+  none of it until that call returns 1. The proved one checks the tag first.
 
 ### SHA-2, HMAC and HKDF
 
@@ -226,6 +247,18 @@ pub fn HKDF_SHA256(salt: &[u8], ikm: &[u8], info: &[u8], okm: &mut [u8]) -> i32
 Extract and Expand can also be called one at a time, with contracts of their own. The proof also checks that the
 definition gives the keys of the first and the third test case of the RFC.
 
+**Others did this too.** [martinshane/rattle-sha256](https://github.com/martinshane/rattle-sha256) is a SHA-256 in
+Rattle that is proved against its own statement of FIPS 180-4, also for messages in pieces. So is the one in
+[greglum/kurokeep-rattle](https://github.com/greglum/kurokeep-rattle/tree/d0c0b38b31634c7415a20875220d88fc6dbc8d2f/crates/sha256).
+[quantumkets385/rattle-sha256sum](https://github.com/quantumkets385/rattle-sha256sum) is a `sha256sum` that is proved
+memory safe, and tested for its digests.
+[apenugon/rattle-seeds](https://github.com/apenugon/rattle-seeds/tree/4e7ee0d92c29f66f9c19b4340a8e11a98b28b30d) has
+SHA-256, SHA-384, SHA-512, HMAC and HKDF among 42 small libraries. Its contracts define the steps of SHA-256, and
+promise the length of a whole digest, a MAC or an extracted key.
+[jsl/cascabel](https://github.com/jsl/cascabel/tree/f209459782627b522df3da12f477b44491cb7e34/crypto) has HMAC and HKDF
+too, whose contracts promise lengths. What this repository adds is OpenSSL's interface, and the rest of its symmetric
+cryptography.
+
 ### AES
 
 [`crypto/aes_core/specs/Fips.antt`](crypto/aes_core/specs/Fips.antt) is FIPS 197 in 194 lines with comments: the cipher,
@@ -256,40 +289,49 @@ pub fn AES_ctr128_encrypt(text: &mut [u8], key: &AES_KEY, ivec: &[u8; 16])
     }
 ```
 
-**The other modes are only tested**, GCM among them. They are in [`crypto/modes`](crypto/modes), and use the port in
-[`crypto/aes`](crypto/aes). Counter mode doesn't notice a changed message, so it needs a MAC beside it.
+Counter mode doesn't notice a changed message, so it needs a MAC beside it. [GCM](#aes-gcm) has one. **The other modes
+are only tested**, and so is the port of GCM. They are in [`crypto/modes`](crypto/modes), and use the port in
+[`crypto/aes`](crypto/aes).
 
 Others have AES-128 in Rattle too, as part of larger programs:
 [jsl/cascabel](https://github.com/jsl/cascabel/tree/f209459782627b522df3da12f477b44491cb7e34/crypto/fernet) and
 [mikolalysenko/ratgnix](https://github.com/mikolalysenko/ratgnix/blob/174e10f0c1b44198c7ccabfff7a44dff4fb0f53b/crates/tls/src/aes.rt).
 When we looked on 2026-12-20, their AES had no contract that says what it computes.
 
-```mermaid
-flowchart LR
-    src["<b>src</b><br/>code with contracts"] --> rattle["<b>rattle</b><br/>the compiler"]
-    specs["<b>specs</b><br/>the standard in AnTT"] --> rattle
-    rattle --> goals["proof goals"]
-    goals --> antt{"<b>AnTT</b><br/>the proof checker"}
-    proofs["<b>proofs</b><br/>answers to the goals"] --> antt
-    antt -- "each goal is proved" --> exe["x86-64 executable"]
-    antt -- "a goal is open" --> stop["no executable"]
-    classDef good fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
-    classDef bad fill:#ffe3e3,stroke:#c92a2a,color:#1b1b1b
-    class exe good
-    class stop bad
+### AES-GCM
+
+[`crypto/aes_gcm`](crypto/aes_gcm) encrypts and authenticates a whole message in place. Its
+[definition](crypto/aes_gcm/specs/Nist.antt) is NIST SP 800-38D in 95 lines with comments, for any block cipher.
+[GHASH](crypto/ghash/specs/Nist.antt), the hash in it, takes 65 more. The contract covers keys of 128, 192 and 256 bits,
+and every text, additional data and IV of a length that the standard supports. Tags have 16 bytes:
+
+```rust
+pub fn AES_GCM_seal(key: &AES_GCM_KEY, iv: &[u8], aad: &[u8], text: &mut [u8]) -> Result<[u8; 16], AES_GCM_ERROR>
+    ensures sealed {
+        (k : List ℕ) → specs.Holds k key.now → specs.Supported iv.now text.old aad.now →
+          let (C, T) : List ℕ × List ℕ = specs.gcm_ae (encrypt k) iv.now text.old aad.now in
+            (result ≡ Ok T) × (text.new ≡ C)
+    }
 ```
 
-**Others did this too.** [martinshane/rattle-sha256](https://github.com/martinshane/rattle-sha256) is a SHA-256 in
-Rattle that is proved against its own statement of FIPS 180-4, also for messages in pieces. So is the one in
-[greglum/kurokeep-rattle](https://github.com/greglum/kurokeep-rattle/tree/d0c0b38b31634c7415a20875220d88fc6dbc8d2f/crates/sha256).
-[quantumkets385/rattle-sha256sum](https://github.com/quantumkets385/rattle-sha256sum) is a `sha256sum` that is proved
-memory safe, and tested for its digests.
-[apenugon/rattle-seeds](https://github.com/apenugon/rattle-seeds/tree/4e7ee0d92c29f66f9c19b4340a8e11a98b28b30d) has
-SHA-256, SHA-384, SHA-512, HMAC and HKDF among 42 small libraries. Its contracts define the steps of SHA-256, and
-promise the length of a whole digest, a MAC or an extracted key.
-[jsl/cascabel](https://github.com/jsl/cascabel/tree/f209459782627b522df3da12f477b44491cb7e34/crypto) has HMAC and HKDF
-too, whose contracts promise lengths. What this repository adds is OpenSSL's interface, and the rest of its symmetric
-cryptography.
+`AES_GCM_open` checks the tag before it decrypts. It is proved that a right tag gives the text, that a wrong one gives
+an error and leaves the ciphertext in the buffer, and that what was sealed comes back when it is opened. Both functions
+refuse a length that the standard doesn't support, and then change nothing.
+
+> [!CAUTION]
+> **Never use an IV twice with the same key.** That breaks GCM completely. Whoever sees two such messages learns the XOR
+> of their texts, and can work out how to forge others. Nothing here checks that. Counting the messages of a key in an
+> IV of 12 bytes is safe.
+
+The contract says what the tag is. It doesn't say that nobody can forge one, which no proof here is about.
+
+The port multiplies in GHASH bit by bit. The [proved one](crypto/ghash/src/lib.rt) works out 128 values once per key,
+and reads all of them for each block, in the same order whatever the block is. The proof also checks that the
+definitions give the results of three test cases, one for GHASH and two for GCM, from the document that proposed GCM to
+NIST.
+
+[mikolalysenko/ratgnix](https://github.com/mikolalysenko/ratgnix/blob/174e10f0c1b44198c7ccabfff7a44dff4fb0f53b/crates/tls/src/gcm.rt)
+has AES-128-GCM in Rattle too. When we looked on 2026-12-20, it had no contract that says what it computes.
 
 ### Everything else
 
@@ -305,7 +347,7 @@ right is only tested.
 - **The contracts.** A proof shows that the code does what they say, not that they say what you want. They are the
   part to review: the definitions in `specs`, and the contracts in `src`, of [`sha256`](crypto/sha256),
   [`sha512`](crypto/sha512), [`hmac_sha2`](crypto/hmac_sha2), [`hkdf_sha2`](crypto/hkdf_sha2),
-  [`aes_core`](crypto/aes_core) and [`aes_ctr`](crypto/aes_ctr).
+  [`aes_core`](crypto/aes_core), [`aes_ctr`](crypto/aes_ctr), [`ghash`](crypto/ghash) and [`aes_gcm`](crypto/aes_gcm).
 - **Rattle.** The proof is as good as AnTT's checker, the front end that reads the source, the contracts of the
   standard library, and the model of the processor and of Linux. Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
   lists these, with the holes that are known.
@@ -330,6 +372,8 @@ Memory safety came for free, and correctness did not. Lines, without comments an
 | `crypto/hkdf_sha2`: computes what RFC 5869 defines | 146 | 97 | 457 |
 | `crypto/aes_core`: computes what FIPS 197 defines | 334 | 254 | 2,096 |
 | `crypto/aes_ctr`: computes what SP 800-38A defines | 29 | 22 | 223 |
+| `crypto/ghash`: computes the GHASH of SP 800-38D | 60 | 60 | 343 |
+| `crypto/aes_gcm`: computes what SP 800-38D defines | 128 | 128 | 664 |
 
 - **Rattle found the proofs of memory safety by itself.** The ported files have no contract and no hint.
 - **The first hash took about four lines of proof for each line of code.** A reviewer can skip those, since the build
@@ -339,6 +383,8 @@ Memory safety came for free, and correctness did not. Lines, without comments an
   the same answers for each of four hashes, on 96 lines of lemmas that hold for any HMAC.
 - **AES took the most**, about six lines of proof for each line of code. Its code does arithmetic on eight bytes in one
   word, and the proof has to show that no byte disturbs another. After that, 256 cases settle the S-box.
+- **GHASH and GCM took about five lines of proof for each line of code.** GCM uses the contracts of the block cipher,
+  the counter mode and GHASH, and nothing about their code had to be proved again.
 - **Tests and proofs answer different questions.** OpenSSL's 3,964 vectors speak for 3,964 inputs, and the contract of
   `SHA256` speaks for every input. A contract can say the wrong thing and still be proved, so the proved code runs the
   vectors too.
@@ -354,6 +400,7 @@ Memory safety came for free, and correctness did not. Lines, without comments an
 | `crypto/aes/aes_core.c` | [`crypto/aes_core`](crypto/aes_core) | The block cipher and its key schedule, with proofs |
 | `crypto/modes` | [`crypto/modes`](crypto/modes) | CBC, CFB, OFB, CTR, GCM, CCM, XTS, key wrap with and without padding |
 | `crypto/modes/ctr128.c` | [`crypto/aes_ctr`](crypto/aes_ctr) | CTR with AES for a whole message, with proofs |
+| `crypto/modes/gcm128.c` | [`crypto/ghash`](crypto/ghash), [`crypto/aes_gcm`](crypto/aes_gcm) | GHASH, and GCM with AES for a whole message, with proofs |
 | `crypto/cmac` | [`crypto/cmac`](crypto/cmac) | CMAC |
 | `crypto/hmac` | [`crypto/hmac`](crypto/hmac) | HMAC with any of the hashes |
 | `crypto/hmac` | [`crypto/hmac_sha2`](crypto/hmac_sha2) | HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, with proofs |
@@ -380,6 +427,8 @@ The functions keep OpenSSL's names, and most return 1 or 0 as they do in C. But 
   `EVP_get_digestbyname` find an algorithm.
 - **The proved functions return the digest, the MAC or the block** instead of writing it through a pointer. HKDF writes
   its output into a slice, since it can have any length.
+- **The proved GCM takes a whole message in one call**, and only makes and accepts tags of 16 bytes. Its functions have
+  no counterpart in OpenSSL. The port has OpenSSL's calls for messages in pieces, and shorter tags.
 - **The proved HKDF accepts an output of length 0**, as RFC 5869 does. OpenSSL refuses it.
 
 ## Design
@@ -401,6 +450,9 @@ flowchart LR
         sha512["crypto/sha512<br/>SHA-512 and SHA-384"] --> hmac2
         hmac2 --> hkdf2["crypto/hkdf_sha2<br/>HKDF with SHA-2"]
         aes2["crypto/aes_core<br/>AES on one block"] --> ctr2["crypto/aes_ctr<br/>AES in counter mode"]
+        aes2 --> gcm2["crypto/aes_gcm<br/>AES-GCM"]
+        ctr2 --> gcm2
+        ghash2["crypto/ghash<br/>GHASH"] --> gcm2
     end
     subgraph providers
         macs["macs<br/>GMAC, KMAC"]
@@ -412,7 +464,7 @@ flowchart LR
     hmac --> kdfs
     classDef proved fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
     classDef safe fill:#d0ebff,stroke:#1971c2,color:#1b1b1b
-    class sha256,sha512,hmac2,hkdf2,aes2,ctr2 proved
+    class sha256,sha512,hmac2,hkdf2,aes2,ctr2,ghash2,gcm2 proved
     class sha,md,hmac,aes,modes,cipher,cmac,macs,kdfs safe
 ```
 
@@ -421,7 +473,7 @@ Green is proved against the standard, and blue is proved to have no undefined be
 | Folder | Contents |
 |:--|:--|
 | [`crypto`](crypto), [`providers`](providers) | The port, in OpenSSL's folders |
-| [`crypto/sha256`](crypto/sha256), [`crypto/sha512`](crypto/sha512), [`crypto/hmac_sha2`](crypto/hmac_sha2), [`crypto/hkdf_sha2`](crypto/hkdf_sha2), [`crypto/aes_core`](crypto/aes_core), [`crypto/aes_ctr`](crypto/aes_ctr) | The proved crates, with their `specs` and `proofs` |
+| [`crypto/sha256`](crypto/sha256), [`crypto/sha512`](crypto/sha512), [`crypto/hmac_sha2`](crypto/hmac_sha2), [`crypto/hkdf_sha2`](crypto/hkdf_sha2), [`crypto/aes_core`](crypto/aes_core), [`crypto/aes_ctr`](crypto/aes_ctr), [`crypto/ghash`](crypto/ghash), [`crypto/aes_gcm`](crypto/aes_gcm) | The proved crates, with their `specs` and `proofs` |
 | [`test`](test) | The test programs, and OpenSSL's vectors in `test/recipes` |
 | [`example`](example) | A small program with a contract and its proof, to start from |
 | [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
@@ -444,16 +496,20 @@ with programs that Rattle has verified:
 | `hkdf_sha2_test` | 883 | 0 | 5 |
 | `aes_core_test` | 919 | 0 | 0 |
 | `aes_ctr_test` | 311 | 0 | 0 |
+| `ghash_test` | 301 | 0 | 0 |
+| `aes_gcm_test` | 488 | 0 | 0 |
 
-A case is skipped if its algorithm isn't ported, or if it only applies to OpenSSL's FIPS provider. The last six programs
-run the proved crates, and also compare them with the ports of the C code: the hashes for every length up to 300 bytes,
-cut at every place, HMAC for every key of up to 300 bytes, HKDF for every output of up to 300 bytes and around the limit
-of 255 blocks, AES for 600 keys with 20 blocks each, in both directions, and the counter mode for every message of up to
-300 bytes. `hkdf_sha2_test` runs the three test cases of RFC 5869 for SHA-256, and 562 steps of TLS 1.3, which are HKDF
-with labels.
+A case is skipped if its algorithm isn't ported, or if it only applies to OpenSSL's FIPS provider. The last eight
+programs run the proved crates, and also compare them with the ports of the C code: the hashes for every length up to
+300 bytes, cut at every place, HMAC for every key of up to 300 bytes, HKDF for every output of up to 300 bytes and
+around the limit of 255 blocks, AES for 600 keys with 20 blocks each, in both directions, the counter mode for every
+message of up to 300 bytes, and GCM for every length up to 300 bytes of the text, of the additional data and of the IV.
+Each of those GCM messages is opened again, and refused once a bit of its text, tag, IV or additional data has changed.
+In 12 more cases, the 32 bits that GCM counts with wrap around inside the text. `hkdf_sha2_test` runs the three test
+cases of RFC 5869 for SHA-256, and 562 steps of TLS 1.3, which are HKDF with labels.
 
 <details>
-<summary><b>57 planted bugs, and the build refused each of them</b></summary>
+<summary><b>88 planted bugs, and the build refused each of them</b></summary>
 
 A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time:
 
@@ -478,16 +534,28 @@ A contract can be proved and still say too little. As a check on that, these bug
   counted, the same one for every block, a short last block left as it was, and one of a single byte, the last block
   added from the end of the stream, every block added to the first one, one byte of each block left out, and the text
   replaced by the stream
+- **GHASH**: another polynomial, the bit that falls out of the key forgotten, the bits of a block taken from the right,
+  its second half multiplied like the first, or by values that are one too low, the last bit of each half left out, a
+  block not added to the hash so far, that hash thrown away, a last block filled up from the left, and blocks read with
+  their bytes the wrong way round
+- **GCM**: a counter that carries into the IV, one that does so for a single block, and one that starts again with 1, a
+  text that is one block too long, an empty IV accepted, the text encrypted from the block that the tag uses, the tag
+  made from the text before its encryption, the text decrypted before the tag is checked, a wrong tag accepted, a hash
+  key from another block, an IV of 12 bytes followed by 0, one of 16 bytes taken as the counter block, its length in the
+  wrong half, lengths in bytes, the two lengths swapped, the additional data left out, a tag that is the bare hash, one
+  that is hidden with the hash key, only 12 bytes of the tags compared, only the last one, and differences that cancel
+  each other
 
 Some proofs name the steps of the code, so a build also refuses a change there that does no harm. Each bug was
 therefore read against its contract too, and breaks it.
 
 </details>
 
-**There is no benchmark against OpenSSL.** The code is portable and uses no AES or SHA instructions, and GHASH works bit
-by bit, so expect it to be slower than OpenSSL's assembly. The proved AES was timed against the port on one machine:
-setting a key, encrypting a block and decrypting one took the same time, within 5%. A block took 1.1 to 1.8
-microseconds.
+**There is no benchmark against OpenSSL.** The code is portable and uses no instructions for AES, SHA or GHASH, so
+expect it to be slower than OpenSSL's assembly. The proved AES was timed against the port on one machine: setting a key,
+encrypting a block and decrypting one took the same time, within 5%. A block took 1.1 to 1.8 microseconds. The proved
+GCM took 17% less time than the port for a text of 16 KiB, which was 1.3 milliseconds, and 64% less for additional data
+of that length, which is only hashed.
 
 ## Security
 
@@ -515,8 +583,8 @@ Report bugs in OpenSSL itself to [OpenSSL](https://openssl-library.org/policies/
 ## Use it with an AI model
 
 [`skills/openssl-rattle`](skills/openssl-rattle/SKILL.md) is a skill for Claude Code and other tools that read [Agent
-Skills](https://agentskills.io). It tells the model how to add the proved hashes, HMAC, HKDF and AES to a project, what
-they promise, and which parts are only tested. In Claude Code:
+Skills](https://agentskills.io). It tells the model how to add the proved hashes, HMAC, HKDF and AES-GCM to a project,
+what they promise, and which parts are only tested. In Claude Code:
 
 ```
 /plugin marketplace add jiayaoqijia/openssl-rattle
@@ -560,18 +628,19 @@ proofs. The proved crates need Rattle.
 
 `crypto/sha`, `crypto/hmac`, `crypto/aes` and `providers/implementations/kdfs` are the ports of the C code, which the
 other crates use. `crypto/sha256`, `crypto/sha512`, `crypto/hmac_sha2`, `crypto/hkdf_sha2` and `crypto/aes_core` are the
-ones with proofs, with `crypto/aes_ctr` on top, and the tests compare the two.
+ones with proofs, and the tests compare the two. `crypto/aes_ctr`, `crypto/ghash` and `crypto/aes_gcm` are the same for
+two of the modes in `crypto/modes`.
 
 ### Do I have to read the proofs?
 
 No. Each build checks them, and refuses a proof with a hole or with an axiom that the build file doesn't list. None
-is listed here. Read `Fips.antt` or `Rfc.antt` beside the standard.
+is listed here. Read `Fips.antt`, `Rfc.antt` or `Nist.antt` beside the standard.
 
 ### How can I help?
 
 Proving another part against its standard is the most useful step. The KDF of TLS 1.3 and PBKDF2 need little more than
-the HKDF and the HMAC that are here. AES has its block cipher and its counter mode proved, and GCM is the largest piece
-that is only tested.
+the HKDF and the HMAC that are here. CMAC and the other modes can build on the AES that is here. SHA-1 and SHA-3 are the
+hashes that are only tested.
 
 ### Why is there no CI badge?
 

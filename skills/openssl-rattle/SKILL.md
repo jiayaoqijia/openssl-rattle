@@ -1,13 +1,13 @@
 ---
 name: openssl-rattle
-description: "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2, HMAC, HKDF, the AES block cipher and AES-CTR proved against FIPS 180-4, FIPS 198-1, RFC 5869, FIPS 197 and NIST SP 800-38A. Use when Rattle code (.rt files) needs SHA-256, SHA-512, HMAC, HKDF, AES or digests, or SHA-1, SHA-3, AES-GCM, CMAC or PBKDF2, when porting code that calls libcrypto or uses the `sha2` crate, or when a proof has to say what a digest, a MAC, a derived key or an encrypted block is."
+description: "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2, HMAC, HKDF, the AES block cipher, AES-CTR and AES-GCM proved against FIPS 180-4, FIPS 198-1, RFC 5869, FIPS 197, NIST SP 800-38A and SP 800-38D. Use when Rattle code (.rt files) needs SHA-256, SHA-512, HMAC, HKDF, AES, AES-GCM or digests, or SHA-1, SHA-3, CMAC or PBKDF2, when porting code that calls libcrypto or uses the `sha2` crate, or when a proof has to say what a digest, a MAC, a derived key or an encrypted block is."
 license: GPL-3.0-only
 ---
 
 # openssl-rattle
 
-Parts of OpenSSL's libcrypto in Rattle. SHA-2, HMAC and HKDF with it, and AES on one block and in counter mode are
-proved correct. The rest is only memory safe.
+Parts of OpenSSL's libcrypto in Rattle. SHA-2, HMAC and HKDF with it, and AES on one block, in counter mode and in GCM
+are proved correct. The rest is only memory safe.
 
 ## Set up
 
@@ -41,16 +41,17 @@ library checks it.
 | HKDF with SHA-224, SHA-256, SHA-384 or SHA-512 | `@openssl_rattle//crypto/hkdf_sha2` | It computes what RFC 5869 defines, and never panics |
 | AES on one block of 16 bytes | `@openssl_rattle//crypto/aes_core` | It computes what FIPS 197 defines, and never panics |
 | AES in counter mode | `@openssl_rattle//crypto/aes_ctr` | It computes what NIST SP 800-38A defines, and never panics |
+| AES-GCM for a whole message, with a tag of 16 bytes | `@openssl_rattle//crypto/aes_gcm` | It computes what NIST SP 800-38D defines, and never panics |
 | Other hashes | `@openssl_rattle//crypto/evp/md` | Only that there is no undefined behaviour |
 | AES in its modes | `@openssl_rattle//crypto/evp/cipher` | The same as for other hashes |
 | HMAC with another hash, CMAC | `@openssl_rattle//crypto/hmac`, `@openssl_rattle//crypto/cmac` | The same |
 | GMAC, KMAC | `@openssl_rattle//providers/implementations/macs` | The same |
 | HKDF with another hash, TLS 1.3's KDF, PBKDF2 | `@openssl_rattle//providers/implementations/kdfs` | The same |
 
-Tell the user which of these a claim rests on. Never say that AES-GCM or another mode than CTR, HMAC from `crypto/hmac`
-or HKDF from `providers/implementations/kdfs` is proved correct: they are only tested, with OpenSSL's own vectors.
-Nobody has audited any of it, and nothing is proved about timing. So **don't use it to protect real data**, and say so
-if the user is about to.
+Tell the user which of these a claim rests on. Never say that another mode than CTR and GCM, anything from `crypto/evp`,
+HMAC from `crypto/hmac` or HKDF from `providers/implementations/kdfs` is proved correct: they are only tested, with
+OpenSSL's own vectors. Nobody has audited any of it, and nothing is proved about timing. So **don't use it to protect
+real data**, and say so if the user is about to.
 
 ## Call it
 
@@ -93,7 +94,23 @@ assert!(AES_decrypt(&secret, &schedule) == *b"sixteen letters.");
 ```
 
 Don't encrypt a message by calling it on each block, which is ECB and shows which blocks are equal. For messages, take
-GCM from `crypto/evp/cipher`, and tell the user that the mode is tested and not proved.
+GCM from `aes_gcm`. It works on a whole message in place, and also authenticates additional data, which stays readable:
+
+```rattle
+use aes_gcm::{AES_GCM_KEY, AES_GCM_open, AES_GCM_seal};
+
+let gcm = AES_GCM_KEY::new(&key).unwrap();              // None if the key doesn't have 16, 24 or 32 bytes
+let mut text = *b"a message";
+if let Ok(tag) = AES_GCM_seal(&gcm, &iv, b"a header", &mut text) {
+    // send the IV, the header, the text and the tag
+    assert!(AES_GCM_open(&gcm, &iv, b"a header", &mut text, &tag).is_ok());
+}
+```
+
+**Never let an IV repeat for a key.** That breaks GCM completely, and nothing here checks it. Take an IV of 12 bytes
+that counts the messages of the key, and store the counter where a restart doesn't reset it. Tell the user about this
+rule. If `AES_GCM_open` returns an error, the buffer still holds the ciphertext. For messages in pieces or with shorter
+tags, take GCM from `crypto/evp/cipher`, and tell the user that it is tested and not proved.
 
 The counter mode in `aes_ctr` is proved, and encrypts or decrypts a message in place. The 16 bytes of the counter block
 are one number, which goes up by 1 with each block:
@@ -105,11 +122,12 @@ AES_ctr128_encrypt(&mut text, &schedule, &counter);
 ```
 
 It hides a message only if no counter block is ever used twice with the same key, and it doesn't notice a changed
-message. Tell the user both, and add a MAC over the counter block and the encrypted text, with a key of its own.
+message. So prefer GCM. If it has to be counter mode, tell the user both, and add a MAC over the counter block and the
+encrypted text, with a key of its own.
 
-Two things work as in OpenSSL and are easy to get wrong. GCM writes decrypted data before it has checked the tag, so use
-none of it until `EVP_CipherFinal_ex` returns 1. And removing CBC padding takes a time that depends on the data, so
-authenticate the ciphertext before you decrypt it.
+Two things work as in OpenSSL and are easy to get wrong. The GCM of `crypto/evp/cipher` writes decrypted data before it
+has checked the tag, so use none of it until `EVP_CipherFinal_ex` returns 1. And removing CBC padding takes a time that
+depends on the data, so authenticate the ciphertext before you decrypt it.
 
 The names are OpenSSL's, but the proved functions return their results instead of writing through a pointer. The programs in
 [`test`](../../test) show how to call the other crates by the name of an algorithm.
@@ -124,6 +142,10 @@ context has taken so far. `Rattle.sha512.specs` has the same for SHA-512 and its
 first `L` bytes of HKDF's output. In `Rattle.aes_core.specs`, `encrypt key block` and `decrypt key block` are FIPS
 197's, and `Holds key rd_key rounds` says that an `AES_KEY` is the expansion of `key`. In `Rattle.aes_ctr.specs`,
 `ctr CIPH counter text` is the counter mode with the block cipher `CIPH`, such as `encrypt key`.
+
+In `Rattle.aes_gcm.specs`, `gcm_ae CIPH iv text aad` is the pair of the ciphertext and the tag, and
+`gcm_ad CIPH iv ciphertext aad tag` is `some` text or `none`. `Holds key gcm` says that an `AES_GCM_KEY` belongs to
+`key`, and `Supported iv text aad` that the standard allows these lengths. `Rattle.ghash.specs` has `ghash H X`.
 
 ```rattle
 ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
@@ -181,6 +203,24 @@ pub fn in_counter_mode(text: &mut [u8], key: &[u8; 32], counter: &[u8; 16])
     AES_ctr128_encrypt(text, &schedule, counter);
 }
 ```
+
+```rattle
+ghost { from Rattle.aes_gcm.specs use Supported, gcm_ae };
+
+pub fn seal(text: &mut [u8], key: &[u8; 32], iv: &[u8; 12], aad: &[u8]) -> Option<[u8; 16]>
+    ensures {
+        Supported iv.now text.old aad.now →
+          let (C, T) : List ℕ × List ℕ = gcm_ae (encrypt key.now) iv.now text.old aad.now in
+            (result ≡ Some T) × (text.new ≡ C)
+    }
+{
+    let key = AES_GCM_KEY::new(key)?;
+    AES_GCM_seal(&key, iv, aad, text).ok()
+}
+```
+
+`AES_GCM_open` has three clauses. `opened` follows `gcm_ad`, `refused` is for lengths that the standard doesn't support,
+and `undoes` says that what was sealed comes back.
 
 An `AES_KEY` that comes from a caller says nothing about its key. Let such a function require
 `Holds k key.now.rd_key key.now.rounds`, or keep the key beside it. `AES_decrypt` also has a clause `undoes`: the block
