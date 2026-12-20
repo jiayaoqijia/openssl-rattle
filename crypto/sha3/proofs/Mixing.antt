@@ -1,0 +1,103 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Lemmas on a block that goes into the state, one lane after the other.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.sha3.crate.proofs.Lists use at-place, read
+from Rattle.sha3.specs.Fips use lane, of_bytes, xor
+from native.Bits use bit_xor-zero
+from native.Bool use ltb
+from native.List use
+    drop, drop-append, drop-append_of_le, drop-replicate, drop_of_length-le, ext_get_or, get_elem?, get_or,
+    get_or-set-ne, get_or-set_same, length, length-drop, replicate, set, take, take-append_of_le
+from std.Bool use cond, false, true
+from std.List use List, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- The eight bytes from 8 * j on, as a lane
+abbrev pub lane_at : List ℕ → ℕ → ℕ
+lane_at bytes j = of_little_endian (take 8 (drop (8 * j) bytes))
+
+-- Lane j of the state after the first i lanes of the block
+abbrev pub part : List ℕ → List ℕ → ℕ → ℕ → ℕ
+part a block i j = bit_xor (get_or a j 0) (cond (ltb j i) (lane_at block j) 0)
+
+pub part-start : (a block : List ℕ) (j : ℕ) → get_or a j 0 ≡ part a block 0 j
+part-start a block j =
+    let no : ltb j 0 ≡ false = grind in
+    sym (ap (λ b. bit_xor (get_or a j 0) (cond b (lane_at block j) 0)) no ∙ bit_xor-zero (get_or a j 0))
+
+pub part-next : (start block a : List ℕ) (i j : ℕ) {x w : ℕ} → i < length a →
+    ((k : ℕ) → get_or a k 0 ≡ part start block i k) → get_elem? a i ≡ some x → w ≡ lane_at block i →
+    get_or (set a i (bit_xor x w)) j 0 ≡ part start block (i + 1) j
+part-next start block a i j {x} {w} inside so_far is_x is_w =
+    let cases : (j ≡ i) ⊎ ((j < i) ⊎ (i < j)) = omega only in
+    elim cases [
+      | inl same ↦
+        let old : x ≡ get_or start i 0 =
+          sym (read a i is_x) ∙ so_far i
+          ∙ ap (λ b. bit_xor (get_or start i 0) (cond b (lane_at block i) 0))
+            (let no : ltb i i ≡ false = grind in no)
+          ∙ bit_xor-zero (get_or start i 0) in
+        let yes : ltb i (i + 1) ≡ true = grind in
+        ap (λ k. get_or (set a i (bit_xor x w)) k 0) same
+        ∙ get_or-set_same a i (bit_xor x w) 0 inside
+        ∙ ap₂ bit_xor old (is_w ∙ ap (λ b. cond b (lane_at block i) 0) (sym yes))
+        ∙ ap (part start block (i + 1)) (sym same)
+      | inr apart ↦
+        let same : ltb j i ≡ ltb j (i + 1) = grind only apart in
+        get_or-set-ne a i j (bit_xor x w) 0 (λ e. absurd (omega only (e, apart)))
+        ∙ so_far j
+        ∙ ap (λ b. bit_xor (get_or start j 0) (cond b (lane_at block j) 0)) same
+    ]
+
+-- ---- The whole block, with zeros for the capacity
+
+zeros : (k m : ℕ) → of_little_endian (take k (replicate m 0)) ≡ 0
+unfolding replicate
+zeros zero m = refl
+zeros (suc k) zero = refl
+zeros (suc k) (suc m) = omega only (zeros k m)
+
+with_zeros : (block : List ℕ) (more j : ℕ) → length block % 8 ≡ 0 →
+    cond (ltb j (length block / 8)) (lane_at block j) 0 ≡ lane_at (block ++ replicate more 0) j
+with_zeros block more j whole =
+    let cases : (j < length block / 8) ⊎ (length block / 8 ≤ j) = omega only in
+    elim cases [
+      | inl early ↦
+        let yes : ltb j (length block / 8) ≡ true = grind only early in
+        ap (λ b. cond b (lane_at block j) 0) yes
+        ∙ ap of_little_endian
+          (sym (ap (take 8) (drop-append_of_le (8 * j) block (replicate more 0) (omega only (early, whole)))
+            ∙ take-append_of_le 8 (drop (8 * j) block) (replicate more 0)
+              (omega only (early, whole, length-drop (8 * j) block))))
+      | inr late ↦
+        let no : ltb j (length block / 8) ≡ false = grind only late in
+        let past : drop (8 * j) (block ++ replicate more 0) ≡ replicate (more - (8 * j - length block)) 0 =
+          drop-append (8 * j) block (replicate more 0)
+          ∙ ap (λ front. front ++ drop (8 * j - length block) (replicate more 0))
+            (drop_of_length-le block (omega only (late, whole)))
+          ∙ drop-replicate (8 * j - length block) more 0 in
+        ap (λ b. cond b (lane_at block j) 0) no
+        ∙ sym (ap (λ it. of_little_endian (take 8 it)) past ∙ zeros 8 (more - (8 * j - length block)))
+    ]
+
+pub mixed : (start block a : List ℕ) (i more : ℕ) → length a ≡ 25 → length block % 8 ≡ 0 →
+    i ≡ length block / 8 → ((j : ℕ) → get_or a j 0 ≡ part start block i j) →
+    a ≡ xor start (of_bytes (block ++ replicate more 0))
+mixed start block a i more size whole all so_far =
+    let bytes = block ++ replicate more 0 in
+    ext_get_or 0 a (xor start (of_bytes bytes)) size λ j below.
+      let inside : j < 25 = omega only (below, size) in
+      let place : 5 * (j / 5 % 5) + j % 5 % 5 ≡ j = omega only inside in
+      so_far j
+      ∙ ap₂ bit_xor (ap (λ n. get_or start n 0) (sym place))
+        (ap (λ n. cond (ltb j n) (lane_at block j) 0) all ∙ with_zeros block more j whole
+          ∙ sym (ap (λ n. get_or (of_bytes bytes) n 0) place
+            ∙ at-place (λ x y. of_little_endian (take 8 (drop (8 * (5 * y + x)) bytes))) j inside
+            ∙ ap (lane_at bytes) (omega only)))
+      ∙ sym (at-place (λ x y. bit_xor (lane start x y) (lane (of_bytes bytes) x y)) j inside)

@@ -1,0 +1,182 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- SHA-3 and SHAKE, as FIPS 202 (August 2015) defines them, for messages and outputs of whole bytes. The
+-- permutation is that of the Keccak-256 in https://github.com/jiayaoqijia/evm-rattle.
+--
+-- The standard works with bits. Here a byte is a number below 256, and its first bit is the lowest one,
+-- as in appendix B.1. `proofs/Bits.antt` proves that the five steps below are those on single bits, and
+-- `proofs/Checks.antt` that the two tables are what their algorithms compute.
+
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from native.List use drop, get_or, length, replicate, take
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- Section 3.1: the state
+--
+-- The 1600 bits A[x, y, z] are 25 lanes of 64 bits, where bit z of a lane is worth 2 ^ z. Lane (x, y)
+-- is at 5 * y + x, which is the order of section 3.1.2.
+
+abbrev pub lane : List ℕ → ℕ → ℕ → ℕ
+lane a x y = get_or a (5 * (y % 5) + x % 5) 0
+
+abbrev pub plane : (ℕ → ℕ → ℕ) → ℕ → List ℕ
+plane f y = [ f 0 y, f 1 y, f 2 y, f 3 y, f 4 y ]
+
+-- The state whose lane (x, y) is f x y
+abbrev pub lanes : (ℕ → ℕ → ℕ) → List ℕ
+lanes f = plane f 0 ++ plane f 1 ++ plane f 2 ++ plane f 3 ++ plane f 4
+
+-- Section 3.1.2: 200 bytes as a state
+abbrev pub of_bytes : List ℕ → List ℕ
+of_bytes bytes = lanes λ x y. of_little_endian (take 8 (drop (8 * (5 * y + x)) bytes))
+
+-- Section 3.1.3: a state as 200 bytes
+abbrev pub to_bytes : List ℕ → List ℕ
+to_bytes [] = []
+to_bytes (w ∷ rest) = little_endian 8 w ++ to_bytes rest
+
+-- ---- Section 3.2: the step mappings
+
+-- Moves bit z to bit (z + n) modulo 64, for n below 64
+abbrev pub rotl : ℕ → ℕ → ℕ
+rotl n w = (w * 2 ^ n + w / 2 ^ (64 - n)) % 2 ^ 64
+
+-- Flips all 64 bits
+abbrev pub complement : ℕ → ℕ
+complement w = 2 ^ 64 - 1 - w
+
+-- Section 3.2.1, theta. Each bit takes the parity of two columns, that at x - 1 and z, and that at x + 1
+-- and z - 1. Modulo 5, adding 4 is subtracting 1.
+
+abbrev pub parity : List ℕ → ℕ → ℕ
+parity a x =
+  bit_xor (bit_xor (bit_xor (bit_xor (lane a x 0) (lane a x 1)) (lane a x 2)) (lane a x 3)) (lane a x 4)
+
+abbrev pub theta : List ℕ → List ℕ
+theta a = lanes λ x y. bit_xor (lane a x y) (bit_xor (parity a (x + 4)) (rotl 1 (parity a (x + 1))))
+
+-- Section 3.2.2, rho. Lane (x, y) turns by its offset from Table 2, modulo 64. Here x goes from 0 to 4
+-- to the right, and y from 0 to 4 down.
+
+abbrev pub offsets : List ℕ
+offsets = [
+    0, 1, 62, 28, 27,
+    36, 44, 6, 55, 20,
+    3, 10, 43, 25, 39,
+    41, 45, 15, 21, 8,
+    18, 2, 61, 56, 14 ]
+
+abbrev pub rho : List ℕ → List ℕ
+rho a = lanes λ x y. rotl (lane offsets x y) (lane a x y)
+
+-- Section 3.2.3, pi. The lanes change places.
+abbrev pub pi : List ℕ → List ℕ
+pi a = lanes λ x y. lane a (x + 3 * y) x
+
+-- Section 3.2.4, chi. Each bit takes the next two in its row.
+abbrev pub chi : List ℕ → List ℕ
+chi a = lanes λ x y. bit_xor (lane a x y) (bit_and (complement (lane a (x + 1) y)) (lane a (x + 2) y))
+
+-- Section 3.2.5, iota. Only lane (0, 0) changes. The constants are RC for the rounds 0 to 23.
+
+abbrev pub round_constants : List ℕ
+round_constants = [
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
+    0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+    0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
+    0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
+    0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a,
+    0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008 ]
+
+abbrev pub iota : ℕ → List ℕ → List ℕ
+iota _ [] = []
+iota constant (first ∷ rest) = bit_xor first constant ∷ rest
+
+-- ---- Sections 3.3 and 3.4: the permutation KECCAK-f[1600]
+
+abbrev pub round : ℕ → List ℕ → List ℕ
+round constant a = iota constant (chi (pi (rho (theta a))))
+
+-- The first `count` rounds
+abbrev pub rounds : ℕ → List ℕ → List ℕ
+rounds zero a = a
+rounds (suc i) a = round (get_or round_constants i 0) (rounds i a)
+
+abbrev pub keccak_f : List ℕ → List ℕ
+keccak_f a = rounds 24 a
+
+-- ---- Section 4: the sponge, with a rate of r bytes
+
+abbrev pub xor : List ℕ → List ℕ → List ℕ
+xor a b = lanes λ x y. bit_xor (lane a x y) (lane b x y)
+
+abbrev pub block : ℕ → List ℕ → ℕ → List ℕ
+block r p i = take r (drop (r * i) p)
+
+-- Algorithm 8, step 6: the state s takes the first `count` blocks of p, each with zeros for the capacity.
+abbrev pub absorb : ℕ → List ℕ → List ℕ → ℕ → List ℕ
+absorb r s p zero = s
+absorb r s p (suc i) = keccak_f (xor (absorb r s p i) (of_bytes (block r p i ++ replicate (200 - r) 0)))
+
+-- Steps 7 to 10: the first `count` blocks of the output from the state s
+abbrev pub squeeze : ℕ → List ℕ → ℕ → List ℕ
+squeeze r s zero = []
+squeeze r s (suc count) = take r (to_bytes s) ++ squeeze r (keccak_f s) count
+
+-- ---- Section 5: the padding, and KECCAK[c]
+
+-- Section 5.1, algorithm 9: a 1, then (-m - 2) modulo x zeros, then a 1. These are bits.
+abbrev pub pad10*1 : ℕ → ℕ → List ℕ
+pad10*1 x m = 1 ∷ replicate ((x - (m + 2) % x) % x) 0 ++ [ 1 ]
+
+-- Appendix B.1: eight bits are a byte, and the first bit is the lowest.
+abbrev pub pack : List ℕ → List ℕ
+pack (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ rest) =
+    (b0 + 2 * b1 + 4 * b2 + 8 * b3 + 16 * b4 + 32 * b5 + 64 * b6 + 128 * b7) ∷ pack rest
+pack _ = []
+
+-- A message and the bits `suffix`, padded to whole blocks of r bytes
+abbrev pub padding : ℕ → List ℕ → ℕ → List ℕ
+padding r suffix size = pack (suffix ++ pad10*1 (8 * r) (8 * size + length suffix))
+
+abbrev pub padded : ℕ → List ℕ → List ℕ → List ℕ
+padded r suffix message = message ++ padding r suffix (length message)
+
+-- The rate for a capacity of c bits, in bytes
+abbrev pub rate : ℕ → ℕ
+rate c = (1600 - c) / 8
+
+-- The state after all blocks of the padded message
+abbrev pub absorbed : ℕ → List ℕ → List ℕ → List ℕ
+absorbed r suffix message =
+  let p = padded r suffix message in absorb r (replicate 25 0) p (length p / r)
+
+-- Section 5.2: KECCAK[c] (N, d), where N is `message` and then the bits `suffix`, and d is 8 * n. One block
+-- more than n / r is always enough.
+abbrev pub keccak : ℕ → List ℕ → List ℕ → ℕ → List ℕ
+keccak c message suffix n =
+  let r = rate c in take n (squeeze r (absorbed r suffix message) (n / r + 1))
+
+-- ---- Section 6.1: SHA-3. The bits 01 follow the message.
+
+abbrev pub sha3_224 : List ℕ → List ℕ
+sha3_224 message = keccak 448 message [ 0, 1 ] 28
+
+abbrev pub sha3_256 : List ℕ → List ℕ
+sha3_256 message = keccak 512 message [ 0, 1 ] 32
+
+abbrev pub sha3_384 : List ℕ → List ℕ
+sha3_384 message = keccak 768 message [ 0, 1 ] 48
+
+abbrev pub sha3_512 : List ℕ → List ℕ
+sha3_512 message = keccak 1024 message [ 0, 1 ] 64
+
+-- ---- Section 6.2: SHAKE, for an output of n bytes. The bits 1111 follow the message.
+
+abbrev pub shake128 : List ℕ → ℕ → List ℕ
+shake128 message n = keccak 256 message [ 1, 1, 1, 1 ] n
+
+abbrev pub shake256 : List ℕ → ℕ → List ℕ
+shake256 message n = keccak 512 message [ 1, 1, 1, 1 ] n

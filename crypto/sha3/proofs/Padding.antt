@@ -1,0 +1,155 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The padding is given as bits in section 5.1. Its bytes are those of table 6 in appendix B.2, which the
+-- code writes.
+
+from Prim.Native.Nat use bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from Rattle.sha3.specs.Fips use pack, padding
+from Rattle.sha3.specs.Internal use Domain
+from native.List use
+    get_elem?, length, length-append, length-replicate, replicate, replicate-append-replicate, set, take,
+    take_left
+from native.Nat use mod-eq_of_lt, mul-add-mod_self_left
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- The byte `pad`, then zeros, and 0x80 in the last byte. `free` is how many bytes follow the first one. If
+-- there is none, the two are one byte.
+abbrev pub fill : ℕ → ℕ → List ℕ
+fill pad zero = [ pad + 0x80 ]
+fill pad (suc free) = pad ∷ replicate free 0 ++ [ 0x80 ]
+
+pub length-fill : (pad free : ℕ) → length (fill pad free) ≡ suc free
+length-fill pad zero = refl
+length-fill pad (suc free) =
+    omega only (length-append {A = ℕ} (replicate free 0) [ 0x80 ], length-replicate {A = ℕ} free 0)
+
+-- ---- From bits to bytes
+
+zero_bytes : (free : ℕ) → pack (replicate (8 * free + 7) 0 ++ [ 1 ]) ≡ replicate free 0 ++ [ 0x80 ]
+unfolding replicate
+zero_bytes zero = refl
+zero_bytes (suc free) =
+    let count : 8 * suc free + 7 ≡ 8 + (8 * free + 7) = omega only in
+    ap (λ n. pack (replicate n 0 ++ [ 1 ])) count
+    ∙ ap (λ bits. pack (bits ++ [ 1 ])) (sym (replicate-append-replicate 8 (8 * free + 7) 0))
+    ∙ ap (λ rest. 0 ∷ rest) (zero_bytes free)
+
+-- The bits 01 of SHA-3, and the padding
+sha3_bits : (free : ℕ) → pack (0 ∷ 1 ∷ 1 ∷ replicate (8 * free + 4) 0 ++ [ 1 ]) ≡ fill 0x06 free
+unfolding replicate
+sha3_bits zero = refl
+sha3_bits (suc free) =
+    let count : 8 * suc free + 4 ≡ 5 + (8 * free + 7) = omega only in
+    ap (λ n. pack (0 ∷ 1 ∷ 1 ∷ replicate n 0 ++ [ 1 ])) count
+    ∙ ap (λ bits. pack (0 ∷ 1 ∷ 1 ∷ bits ++ [ 1 ])) (sym (replicate-append-replicate 5 (8 * free + 7) 0))
+    ∙ ap (λ rest. 0x06 ∷ rest) (zero_bytes free)
+
+-- The bits 1111 of SHAKE, and the padding
+shake_bits : (free : ℕ) → pack (1 ∷ 1 ∷ 1 ∷ 1 ∷ 1 ∷ replicate (8 * free + 2) 0 ++ [ 1 ]) ≡ fill 0x1f free
+unfolding replicate
+shake_bits zero = refl
+shake_bits (suc free) =
+    let count : 8 * suc free + 2 ≡ 3 + (8 * free + 7) = omega only in
+    ap (λ n. pack (1 ∷ 1 ∷ 1 ∷ 1 ∷ 1 ∷ replicate n 0 ++ [ 1 ])) count
+    ∙ ap (λ bits. pack (1 ∷ 1 ∷ 1 ∷ 1 ∷ 1 ∷ bits ++ [ 1 ]))
+      (sym (replicate-append-replicate 3 (8 * free + 7) 0))
+    ∙ ap (λ rest. 0x1f ∷ rest) (zero_bytes free)
+
+-- How many zeros pad10*1 has, for a message of r * blocks + num bytes and `some` bits
+zeros : (r blocks num size extra : ℕ) → size ≡ r * blocks + num → num < r → extra < 6 →
+    (8 * r - (8 * size + extra + 2) % (8 * r)) % (8 * r) ≡ 8 * (r - 1 - num) + (6 - extra)
+zeros r blocks num size extra is_size below few =
+    let taken = 8 * num + extra + 2 in
+    let split : 8 * size + extra + 2 ≡ 8 * r * blocks + taken = omega only is_size in
+    let inner : (8 * size + extra + 2) % (8 * r) ≡ taken =
+      ap (λ n. n % (8 * r)) split ∙ mul-add-mod_self_left (8 * r) blocks taken
+      ∙ mod-eq_of_lt (omega only (below, few)) in
+    ap (λ n. (8 * r - n) % (8 * r)) inner
+    ∙ mod-eq_of_lt (omega only (below, few))
+    ∙ omega only (below, few)
+
+pub padding-is : (r blocks num size pad : ℕ) (suffix : List ℕ) → Domain suffix pad →
+    size ≡ r * blocks + num → num < r → padding r suffix size ≡ fill pad (r - 1 - num)
+padding-is r blocks num size pad suffix (inl (is_suffix, is_pad)) is_size below =
+    ap (λ it. padding r it size) is_suffix
+    ∙ ap (λ n. pack (0 ∷ 1 ∷ 1 ∷ replicate n 0 ++ [ 1 ])) (zeros r blocks num size 2 is_size below (omega only))
+    ∙ sha3_bits (r - 1 - num)
+    ∙ ap (λ p. fill p (r - 1 - num)) (sym is_pad)
+padding-is r blocks num size pad suffix (inr (is_suffix, is_pad)) is_size below =
+    ap (λ it. padding r it size) is_suffix
+    ∙ ap (λ n. pack (1 ∷ 1 ∷ 1 ∷ 1 ∷ 1 ∷ replicate n 0 ++ [ 1 ]))
+      (zeros r blocks num size 4 is_size below (omega only))
+    ∙ shake_bits (r - 1 - num)
+    ∙ ap (λ p. fill p (r - 1 - num)) (sym is_pad)
+
+-- ---- The last block, as the code writes it
+
+at_length : (front back : List ℕ) (x y : ℕ) → set (front ++ x ∷ back) (length front) y ≡ front ++ y ∷ back
+at_length [] back x y = refl
+at_length (z ∷ front) back x y = ap (λ it. z ∷ it) (at_length front back x y)
+
+read_length : (front back : List ℕ) (x : ℕ) → get_elem? (front ++ x ∷ back) (length front) ≡ some x
+read_length [] back x = refl
+read_length (z ∷ front) back x = read_length front back x
+
+-- The byte after `front` gets its highest bit, and the rest is cut off.
+ended : (front back buffer : List ℕ) (x v y at : ℕ) → buffer ≡ front ++ x ∷ back → at ≡ length front →
+    get_elem? buffer at ≡ some v → bit_or x 0x80 ≡ y →
+    take (at + 1) (set buffer at (bit_or v 0x80)) ≡ front ++ [ y ]
+ended front back buffer x v y at is_buffer is_at is_v is_y =
+    let old : v ≡ x =
+      let found : some v ≡ some x =
+        sym is_v ∙ ap₂ get_elem? is_buffer is_at ∙ read_length front back x in
+      cc only found in
+    let size : length (front ++ [ y ]) ≡ at + 1 = omega only (is_at, length-append front [ y ]) in
+    ap (take (at + 1))
+      (ap (λ w. set buffer at (bit_or w 0x80)) old
+      ∙ ap (set buffer at) is_y
+      ∙ ap₂ (λ it n. set it n y) is_buffer is_at
+      ∙ at_length front back x y
+      ∙ sym (append_assoc front [ y ] back))
+    ∙ ap (λ n. take n ((front ++ [ y ]) ++ back)) (sym size)
+    ∙ take_left (front ++ [ y ]) back
+
+marked : (suffix : List ℕ) (pad : ℕ) → Domain suffix pad → bit_or pad 0x80 ≡ pad + 0x80
+marked suffix pad (inl (_, is)) = ap (λ p. bit_or p 0x80) is ∙ ap (λ p. p + 0x80) (sym is)
+marked suffix pad (inr (_, is)) = ap (λ p. bit_or p 0x80) is ∙ ap (λ p. p + 0x80) (sym is)
+
+-- The buffer has `rest` and then zeros. It gets the byte `pad` there, and the highest bit of byte r - 1.
+pub filled : (suffix rest buffer : List ℕ) (pad num r more v : ℕ) → Domain suffix pad → num ≡ length rest →
+    num < r → buffer ≡ rest ++ replicate (r - num + more) 0 →
+    get_elem? (set buffer num pad) (r - 1) ≡ some v →
+    take r (set (set buffer num pad) (r - 1) (bit_or v 0x80)) ≡ rest ++ fill pad (r - 1 - num)
+unfolding replicate
+filled suffix rest buffer pad num r more v domain is_num below is_buffer is_v = go (r - 1 - num) refl
+  where
+    go : (free : ℕ) → r - 1 - num ≡ free →
+        take r (set (set buffer num pad) (r - 1) (bit_or v 0x80)) ≡ rest ++ fill pad free
+    go zero is_free =
+        let first : set buffer num pad ≡ rest ++ pad ∷ replicate more 0 =
+          ap₂ (λ it n. set it n pad)
+            (is_buffer ∙ ap (λ n. rest ++ replicate n 0) {y = suc more} (omega only (is_free, below))) is_num
+          ∙ at_length rest (replicate more 0) 0 pad in
+        ap (λ n. take n (set (set buffer num pad) (r - 1) (bit_or v 0x80))) (omega only below)
+        ∙ ended rest (replicate more 0) (set buffer num pad) pad v (pad + 0x80) (r - 1) first
+          (omega only (is_free, is_num, below)) is_v (marked suffix pad domain)
+    go (suc free) is_free =
+        let front = rest ++ pad ∷ replicate free 0 in
+        let first : set buffer num pad ≡ front ++ 0 ∷ replicate more 0 =
+          ap₂ (λ it n. set it n pad)
+            (is_buffer
+              ∙ ap (λ n. rest ++ replicate n 0) {y = suc (free + suc more)} (omega only (is_free, below)))
+            is_num
+          ∙ at_length rest (replicate (free + suc more) 0) 0 pad
+          ∙ ap (λ it. rest ++ pad ∷ it) (sym (replicate-append-replicate free (suc more) 0))
+          ∙ sym (append_assoc rest (pad ∷ replicate free 0) (0 ∷ replicate more 0)) in
+        let size : r - 1 ≡ length front =
+          omega only (is_free, is_num, length-append rest (pad ∷ replicate free 0),
+            length-replicate {A = ℕ} free 0) in
+        ap (λ n. take n (set (set buffer num pad) (r - 1) (bit_or v 0x80))) (omega only below)
+        ∙ ended front (replicate more 0) (set buffer num pad) 0 v 0x80 (r - 1) first size is_v refl
+        ∙ append_assoc rest (pad ∷ replicate free 0) [ 0x80 ]

@@ -5,6 +5,7 @@
 //! it.
 
 ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
+ghost { from Rattle.sha3.specs use shake256 };
 ghost { from Rattle.hmac_sha2.specs use hmac };
 ghost { from Rattle.hkdf_sha2.specs use hkdf };
 ghost { from Rattle.aes_core.specs use encrypt };
@@ -17,6 +18,7 @@ use aes_ctr::AES_ctr128_encrypt;
 use aes_gcm::{AES_GCM_KEY, AES_GCM_open, AES_GCM_seal};
 use hkdf_sha2::HKDF_SHA256;
 use sha256::SHA256;
+use sha3::{SHAKE256_Init, ossl_sha3_squeeze, ossl_sha3_update, sha3_pad_absorb};
 
 /// Whether the data has this digest. The contract names only FIPS 180-4's SHA-256.
 #[total]
@@ -35,6 +37,21 @@ pub fn file_key(secret: &[u8], salt: &[u8]) -> [u8; 32]
     let mut key = [0; 32];
     HKDF_SHA256(salt, secret, b"file key", &mut key);
     key
+}
+
+/// Two keys from a seed, which are the first 64 bytes of FIPS 202's SHAKE256, taken in two pieces.
+#[total]
+pub fn two_keys(seed: &[u8]) -> ([u8; 32], [u8; 32])
+    ensures { result.0 ++ result.1 ≡ shake256 seed.now 64 }
+{
+    let mut c = SHAKE256_Init();
+    ossl_sha3_update(&mut c, seed);
+    let mut output = sha3_pad_absorb(&c);
+    let mut first = [0; 32];
+    let mut second = [0; 32];
+    ossl_sha3_squeeze(&mut output, &mut first);
+    ossl_sha3_squeeze(&mut output, &mut second);
+    (first, second)
 }
 
 /// One block under AES-256. The contract names only FIPS 197's cipher.
@@ -106,6 +123,9 @@ fn main() {
     let key = file_key(b"a shared secret", b"salt");
     assert!(key != file_key(b"another secret", b"salt"));
     println!("each secret has its own key");
+    let (ours, theirs) = two_keys(&key);
+    assert!(ours != theirs);
+    println!("one seed gives two keys");
     let block = *b"sixteen letters.";
     assert!(one_block(&key, &block) != block);
     assert!(and_back(&key, &block) == block);

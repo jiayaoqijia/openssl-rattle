@@ -1,0 +1,68 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.sha3.crate.given use
+    SHA3_absorb-given, absorb_block-given, keccak1600-permute-given, ossl_sha3_squeeze-given,
+    put_lanes-given
+from Rattle.sha3.crate.proofs.Mixing use part
+from Rattle.sha3.specs.Fips use absorb, keccak_f, rounds, squeeze, to_bytes
+from Rattle.sha3.specs.Internal use paste, turns
+from native.List use drop, get_or, length, take
+from std.List use [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub keccak1600-permute {𝓁} : keccak1600-permute-given {𝓁, _}
+keccak1600-permute = record {
+  loop-i = λ now.
+    (now.i ≤ 24) × (now.i % 2 ≡ 0)
+    × ([ now.a0, now.a1, now.a2, now.a3, now.a4, now.a5, now.a6, now.a7, now.a8, now.a9, now.a10, now.a11, now.a12,
+        now.a13, now.a14, now.a15, now.a16, now.a17, now.a18, now.a19, now.a20, now.a21, now.a22, now.a23, now.a24 ]
+      ≡ rounds now.i now.state);
+  loop-i-measure = λ now. 24 - now.i;
+}
+
+-- The first 8 * i bytes are written.
+abbrev pub put_lanes {𝓁} : put_lanes-given {𝓁, _}
+put_lanes = record {
+  loop-i = λ now.
+    (now.i ≤ now.r / 8) × (now.out.old ≡ paste now.at now.args.out.old (take (8 * now.i) (to_bytes now.a.now)));
+  loop-i-measure = λ now. now.r / 8 - now.i;
+}
+
+-- The first i lanes of the block are in the state.
+abbrev pub absorb_block {𝓁} : absorb_block-given {𝓁, _}
+absorb_block = record {
+  loop-i = λ now.
+    (now.i ≤ now.lanes) × (length now.a.old ≡ 25)
+    × ((j : ℕ) → get_or now.a.old j 0 ≡ part now.args.a.old now.block.now now.i j);
+  loop-i-measure = λ now. now.lanes - now.i;
+}
+
+-- After k blocks, `rest` is what follows them.
+abbrev pub SHA3_absorb {𝓁} : SHA3_absorb-given {𝓁, _}
+SHA3_absorb = record {
+  blocks = λ now.
+    (k : ℕ) × (now.r * k + length now.rest.now ≡ length now.inp.now)
+    × (now.rest.now ≡ drop (now.r * k) now.inp.now)
+    × (now.a.old ≡ absorb now.r now.args.a.old now.inp.now k);
+  blocks-measure = λ now. length now.rest;
+}
+
+-- After k whole blocks, `out` starts with what the buffer had, and then those blocks.
+abbrev pub ossl_sha3_squeeze {𝓁} : ossl_sha3_squeeze-given {𝓁, _}
+ossl_sha3_squeeze = record {
+  blocks = λ now.
+    (k : ℕ) × (now.at ≡ now.r - now.num + now.r * k) × (now.at < length now.out.old)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (now.c.old.block_size ≡ now.r)
+    × (now.c.old.A ≡ turns k now.args.c.old.A)
+    × (take now.at now.out.old
+      ≡ drop now.num (take now.r now.args.c.old.buf) ++ squeeze now.r (keccak_f now.args.c.old.A) k);
+  blocks-measure = λ now. length now.out - now.at;
+}
