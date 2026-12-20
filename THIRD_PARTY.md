@@ -11,7 +11,7 @@ Copyright The OpenSSL Project Authors, under the [Apache License 2.0](licenses/o
 |:--|:--|
 | `crypto/sha`, `crypto/sha256/src`, `crypto/sha512/src` | `crypto/sha`, and `include/crypto/md32_common.h` |
 | `crypto/aes`, `crypto/aes_core/src` | `crypto/aes/aes_core.c`, the half for `OPENSSL_AES_CONST_TIME` |
-| `crypto/modes`, `crypto/aes_ctr/src` | `crypto/modes` |
+| `crypto/modes`, `crypto/aes_ctr/src`, `crypto/ghash/src`, `crypto/aes_gcm/src/lib.rt` | `crypto/modes` |
 | `crypto/cmac`, `crypto/hmac`, `crypto/hmac_sha2/src` | `crypto/cmac/cmac.c`, `crypto/hmac/hmac.c` |
 | `crypto/evp` | `crypto/evp`, and `providers/implementations/ciphers` |
 | `providers/implementations` | `providers/implementations/macs` and `providers/implementations/kdfs` |
@@ -40,6 +40,11 @@ The test vectors in `test/recipes/30-test_evp_data` are OpenSSL's files, unchang
 `crypto/aes_core/proofs/Constants.antt` has its table of the S-box and the examples of its appendix C. It is in the
 public domain in the United States too, and so is [NIST SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), which
 `crypto/aes_ctr/specs/Nist.antt` was written from.
+
+`crypto/ghash/specs/Nist.antt` and `crypto/aes_gcm/specs/Nist.antt` were written from [NIST SP
+800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), which is in the public domain there as well. The files
+`Vectors.antt` in the `proofs` of both crates have test cases 2, 4 and 5 of "The Galois/Counter Mode of Operation
+(GCM)", by David A. McGrew and John Viega.
 
 ## Needed to build
 
