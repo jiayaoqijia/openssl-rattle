@@ -1,0 +1,113 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Blocks
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aes_core.specs.Fips use encrypt, sum
+from Rattle.aes_ctr.crate.needs use
+    AES_ctr128_encrypt-loop-i-init-goal, AES_ctr128_encrypt-loop-i-preserved-goal, AES_ctr128_encrypt-returns-goal,
+    add_block-loop-j-init-goal, add_block-loop-j-preserved-goal, add_block-returns-goal
+from Rattle.aes_ctr.crate.proofs.Blocks use finished, mixed, next, one-more
+from Rattle.aes_ctr.specs.Nist use blocks, counter
+from Rattle.core.specs.Lemmas.Auto use auto
+
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from native.List use drop, drop-drop, length, length-take_of_le, take, take-append-drop
+from std.List use List, ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto)
+
+pub add_block-loop-j-init {𝓁} : add_block-loop-j-init-goal {𝓁}
+unfolding sum
+add_block-loop-j-init known = (omega, sym (take-append-drop known.args.at known.args.text.old))
+
+pub add_block-loop-j-preserved {𝓁} : add_block-loop-j-preserved-goal {𝓁}
+add_block-loop-j-preserved known =
+    let at : ℕ = known.args.at in
+    let old : List ℕ = known.args.text.old in
+    let k : List ℕ = known.args.stream.now in
+    let before : _ × _ = known.loop-j.invariant in
+    let next : suc known.loop-j.j ≡ known.j.result = omega known.j.is in
+      (omega (known.j.is, known.loop-j-test.is),
+        one-more (take at old) (drop at old) k known.loop-j.text at known.loop-j.j known.element-text.value
+          known.element-stream.value (length-take_of_le at old (omega known.requires.1)) before.1 known.element-text.is
+          known.element-stream.is
+        ∙ ap (λ j. take at old ++ mixed (drop at old) k j) next)
+
+pub add_block-returns {𝓁} : add_block-returns-goal {𝓁}
+add_block-returns known =
+    let at : ℕ = known.args.at in
+    let n : ℕ = known.args.n in
+    let old : List ℕ = known.args.text.old in
+    let k : List ℕ = known.args.stream.now in
+    let before : _ × _ = known.loop-j.invariant in
+    let all : known.loop-j.j ≡ n = omega (before.0, known.loop-j-test.is) in
+      known.end-text
+      ∙ before.1
+      ∙ ap (λ j. take at old ++ mixed (drop at old) k j) all
+      ∙ ap (λ r. take at old ++ (sum (take n (drop at old)) k ++ r)) (drop-drop n at old)
+
+pub AES_ctr128_encrypt-loop-i-init {𝓁} : AES_ctr128_encrypt-loop-i-init-goal {𝓁}
+unfolding blocks
+AES_ctr128_encrypt-loop-i-init known =
+    let none_done : 0 ≡ 16 * 0 = omega in
+      (omega, refl, omega (known.from_be_bytes-counter.ensures.value.0, known.from_be_bytes-counter.range),
+        λ k holds. ap (λ d. drop d known.args.text.old) none_done)
+
+pub AES_ctr128_encrypt-loop-i-preserved {𝓁} : AES_ctr128_encrypt-loop-i-preserved-goal {𝓁}
+AES_ctr128_encrypt-loop-i-preserved known =
+    let old : List ℕ = known.args.text.old in
+    let first : List ℕ = known.args.ivec.now in
+    let i : ℕ = known.loop-i.i in
+    let before : _ × _ × _ × _ = known.loop-i.invariant in
+    let more : 16 * i + 16 ≤ length old =
+      omega (known.loop-i-test.is, known.len.ensures.value, known.loop-i.text-keeps_length) in
+    let up : suc i ≡ known.i.result = omega known.i.is in
+      (omega (known.i.is, more), known.borrow-add_block.length ∙ known.loop-i.text-keeps_length,
+        omega (known.wrapping_add-counter.ensures.value, before.2, known.i.is),
+        λ k holds.
+          let stream : known.AES_encrypt-stream.result ≡ encrypt k (counter first i) =
+            known.AES_encrypt-stream.ensures.value k holds
+            ∙ ap (encrypt k) (known.to_be_bytes.ensures.value ∙ ap (big_endian 16) before.2) in
+          let at : 16 * i + 16 ≡ 16 * suc i = omega in
+            next (encrypt k) first old known.loop-i.text known.borrow-add_block.new known.AES_encrypt-stream.result i
+              16 (before.3 k holds) known.loop-i.text-keeps_length stream more (inl refl)
+              known.add_block.ensures.value
+            ∙ ap (λ d. blocks (encrypt k) first (suc i) 0 old ++ drop d old) at
+            ∙ ap (λ n. blocks (encrypt k) first n 0 old ++ drop (16 * n) old) up)
+
+pub AES_ctr128_encrypt-returns {𝓁} : AES_ctr128_encrypt-returns-goal {𝓁}
+AES_ctr128_encrypt-returns known k holds =
+    let old : List ℕ = known.args.text.old in
+    let first : List ℕ = known.args.ivec.now in
+    let i : ℕ = known.loop-i.i in
+    let m : ℕ = known.rest.result in
+    let before : _ × _ × _ × _ = known.loop-i.invariant in
+    let all : i ≡ length old / 16 =
+      omega (before.0, known.loop-i-test.is, known.len.ensures.value, known.loop-i.text-keeps_length) in
+    let left : m ≡ length old % 16 =
+      omega (known.rest.is, known.len-2.ensures.value, known.loop-i.text-keeps_length) in
+      known.end-text
+      ∙ elim known.if-rest-ne0.branch [
+          | inl way ↦
+            let stream : way.AES_encrypt-stream-then-rest-ne0.result ≡ encrypt k (counter first i) =
+              way.AES_encrypt-stream-then-rest-ne0.ensures.value k holds
+              ∙ ap (encrypt k) (way.to_be_bytes-then-rest-ne0.ensures.value ∙ ap (big_endian 16) before.2) in
+            let end : 16 * i + m ≡ length old = omega (all, left) in
+              way.text-is
+              ∙ finished (encrypt k) first old way.borrow-add_block-then-rest-ne0.new (suc i) (16 * i + m)
+                  (next (encrypt k) first old known.loop-i.text way.borrow-add_block-then-rest-ne0.new
+                    way.AES_encrypt-stream-then-rest-ne0.result i m (before.3 k holds) known.loop-i.text-keeps_length
+                    stream (omega end) (inr (omega left, end)) way.add_block-then-rest-ne0.ensures.value)
+                  (omega end) (omega (all, left, way.if-rest-ne0.is))
+          | inr way ↦
+            way.text-is
+            ∙ finished (encrypt k) first old known.loop-i.text i (16 * i) (before.3 k holds)
+                (omega (all, left, way.if-rest-ne0.is)) (omega (all, left, way.if-rest-ne0.is))
+        ]

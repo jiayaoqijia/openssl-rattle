@@ -13,7 +13,7 @@ cargo build --release
 sh test/run.sh target/release
 ```
 
-The proved SHA-2, HMAC and HKDF, and all verdicts, need Rattle on x86-64 Linux. The [quickstart](README.md#quickstart)
+The proved crates, and all verdicts, need Rattle on x86-64 Linux. The [quickstart](README.md#quickstart)
 says how.
 
 ## What a change needs

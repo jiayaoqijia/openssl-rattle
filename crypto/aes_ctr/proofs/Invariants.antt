@@ -1,0 +1,35 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≤◌
+from Rattle.aes_core.specs use Holds, encrypt
+from Rattle.aes_ctr.crate.given use AES_ctr128_encrypt-given, add_block-given
+from Rattle.aes_ctr.crate.proofs.Blocks use Done, mixed
+from Rattle.core.specs.Numbers.Bits use of_big_endian
+from native.List use drop, length, take
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub AES_ctr128_encrypt {𝓁} : AES_ctr128_encrypt-given {𝓁, _}
+AES_ctr128_encrypt = record {
+  loop-i = λ now.
+    (now.i ≤ length now.args.text.old / 16)
+    × (length now.text.old ≡ length now.args.text.old)
+    × (now.counter ≡ (of_big_endian now.ivec.now + now.i) % 2 ^ 128)
+    × ((k : List ℕ) → Holds k now.key.now.rd_key now.key.now.rounds →
+        Done (encrypt k) now.ivec.now now.i now.args.text.old now.text.old);
+  loop-i-measure = λ now. length now.args.text / 16 - now.i;
+}
+
+abbrev pub add_block {𝓁} : add_block-given {𝓁, _}
+add_block = record {
+  loop-j = λ now.
+    (now.j ≤ now.n)
+    × (now.text.old ≡ take now.at now.args.text.old ++ mixed (drop now.at now.args.text.old) now.stream.now now.j);
+  loop-j-measure = λ now. now.n - now.j;
+}
