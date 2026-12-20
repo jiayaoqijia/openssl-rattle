@@ -6,27 +6,13 @@
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.aes_core.specs.Fips use
     from_bits, inv_sbox, place, power, sbox, sboxes, times, xtimes
+from Rattle.aes_core.specs.Lemmas.Tables use all_below, each_below
 from Rattle.aes_core.specs.Internal use inv_sub8, invert, linear, mul2, mul4, rot1, sub8, swap, twice2
 from native.Bits use
     bit_and-le_left, bit_and-le_right, bit_and-mod-two-pow, bit_and-zero, bit_or-mod-two-pow, bit_xor-lt-two-pow,
     bit_xor-mod-two-pow, digit_laws, eq_of_test_bit-eq
-from native.Bool use eqb
-from std.Bool use Bool, true, ◌&&◌
-from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
-
-unfoldable pub all_below : ℕ → (ℕ → ℕ) → (ℕ → ℕ) → Bool
-all_below zero _ _ = true
-all_below (suc n) f g = all_below n f g && eqb (f n) (g n)
-
-pub each_below : (n : ℕ) (f g : ℕ → ℕ) → all_below n f g ≡ true → (b : ℕ) → b < n → f b ≡ g b
-unfolding all_below
-each_below zero f g all b below = absurd omega
-each_below (suc n) f g all b below =
-    let case : (b < n) ⊎ (b ≡ n) = omega in
-    let last : f n ≡ g n = grind only (all) in
-    let others : all_below n f g ≡ true = grind only (all) in
-    elim case [ inl inside ↦ each_below n f g others b inside | inr is ↦ ap f is ∙ last ∙ ap g (sym is) ]
+from std.Bool use true
+from std.Path use ap₂, refl, ◌∙◌, ◌≡◌
 
 all-sub8 : all_below 256 sub8 sbox ≡ true
 unfolding all_below from_bits invert linear mul2 mul4 power rot1 sbox swap times twice2 xtimes

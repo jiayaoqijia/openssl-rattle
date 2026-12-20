@@ -5,11 +5,12 @@
 
 from Prim.Native.Nat use bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes_core.crate.proofs.Bytes use byte-xor, eight, or_of
-from Rattle.aes_core.crate.proofs.Columns use mul2, xtimes-small
+from Rattle.aes_core.crate.proofs.Columns use xtimes-small
 from Rattle.aes_core.crate.proofs.Places use byte-down, byte-up
-from Rattle.aes_core.crate.proofs.State use word-high, word-low
 from Rattle.aes_core.specs.Fips use key_expansion, power, rcon, rot_word, sub_bytes, sum, temp, word, xtimes
 from Rattle.aes_core.specs.Internal use byte, bytes, bytes4, words
+from Rattle.aes_core.specs.Lemmas.Keys use word-high, word-low
+from Rattle.aes_core.specs.Lemmas.Products use mul2
 from native.Bits use bit_or-zero, zero-bit_or
 from native.Bool use eqb, leb, ltb
 from native.List use

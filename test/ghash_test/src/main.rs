@@ -72,7 +72,7 @@ fn agree(n: usize) -> bool {
 fn main() {
     let mut r = testutil::report_new();
     let mut n = 0;
-    while n <= 300 {
+    while n <= 600 {
         testutil::check(&mut r, agree(n), n, "DIFFERS_FROM_PORT");
         n += 1;
     }

@@ -30,6 +30,23 @@ The test vectors in `test/recipes/30-test_evp_data` are OpenSSL's files, unchang
 | `evpciph_aes_common.txt`, `evpciph_aes_ccm_cavs.txt`, `evpciph_aes_wrap.txt` | OpenSSL 4.1.1 |
 | `evpmd_sha.txt`, `evpmac_common.txt`, `evpkdf_hkdf.txt`, `evpkdf_pbkdf2.txt`, `evpkdf_tls13_kdf.txt` | OpenSSL 3.5.0 |
 
+## Methods of others in AES-GCM
+
+`crypto/aes_sixteen`, `crypto/ghash/src/group.rt` and `crypto/ghash/src/key.rt` contain no code of others, but these
+ideas:
+
+- Emilia Käsper and Peter Schwabe, "Faster and Timing-Attack Resistant AES-GCM", 2009: AES on several blocks that are
+  kept bit by bit in vectors, with the rows shifted and the columns mixed by moving bytes.
+- Joan Boyar and René Peralta, "[A new combinational logic minimization technique with applications to
+  cryptology](https://eprint.iacr.org/2009/191)", 2010: the S-box with 115 gates. `crypto/aes_sixteen/src/sbox.rt` has
+  these gates, with their names. The proof tries all 256 bytes.
+- A GHASH that multiplies several blocks by powers of the key and reduces once, and looks up halves of bytes inside a
+  vector register, is common. OpenSSL's assembly for GHASH does the first.
+
+We also read the proofs of machine code in
+[sidewinder](https://github.com/oddurs/sidewinder/tree/d3fef8bb1f192a9bcce87e666b105817a46b1047), and took nothing from
+them for AES-GCM.
+
 ## evm-rattle
 
 The permutation of SHA-3 and its proof are from the [Keccak-256 in

@@ -41,6 +41,7 @@ library checks it.
 | HMAC with SHA-224, SHA-256, SHA-384 or SHA-512 | `@openssl_rattle//crypto/hmac_sha2` | It computes what FIPS 198-1 defines, and never panics |
 | HKDF with SHA-224, SHA-256, SHA-384 or SHA-512 | `@openssl_rattle//crypto/hkdf_sha2` | It computes what RFC 5869 defines, and never panics |
 | AES on one block of 16 bytes | `@openssl_rattle//crypto/aes_core` | It computes what FIPS 197 defines, and never panics |
+| AES on 16 blocks at once, for a mode of your own | `@openssl_rattle//crypto/aes_sixteen` | Each block comes out as FIPS 197 defines, and it never panics |
 | AES in counter mode | `@openssl_rattle//crypto/aes_ctr` | It computes what NIST SP 800-38A defines, and never panics |
 | AES-GCM for a whole message, with a tag of 16 bytes | `@openssl_rattle//crypto/aes_gcm` | It computes what NIST SP 800-38D defines, and never panics |
 | ChaCha20-Poly1305 for a whole message | `@openssl_rattle//crypto/chacha20_poly1305` | It computes what RFC 8439 defines, and never panics |
@@ -138,6 +139,12 @@ that counts the messages of the key, and store the counter where a restart doesn
 rule. If `AES_GCM_open` returns an error, the buffer still holds the ciphertext. For messages in pieces or with shorter
 tags, take GCM from `crypto/evp/cipher`, and tell the user that it is tested and not proved.
 
+Keep the `AES_GCM_KEY` for all messages of a key, since preparing it takes longer than a short message. It takes 8 KB
+of memory. For speed, set `o3 = True` and `whole_program = True` in the `rattle_binary`: the default is a build for
+development, which took about eight times as long. OpenSSL is still about six times as fast for long messages, because
+Rattle can't reach the processor's instructions for AES. If speed matters, prefer ChaCha20-Poly1305, which is the faster
+of the two here. Every program needs a processor with AVX2, and nothing checks that when it runs.
+
 `chacha20_poly1305` works the same way without preparing a key, and needs no AES. The key has 32 bytes:
 
 ```rattle
@@ -162,6 +169,9 @@ use aes_ctr::AES_ctr128_encrypt;
 AES_ctr128_encrypt(&mut text, &schedule, &counter);
 ```
 
+For many texts with one key, prepare `AES_PLANES::new(&schedule)` from `aes_sixteen` once, and call
+`AES_ctr128_encrypt_planes(&mut text, &planes, &counter)`, which has the same promise.
+
 It hides a message only if no counter block is ever used twice with the same key, and it doesn't notice a changed
 message. So prefer GCM. If it has to be counter mode, tell the user both, and add a MAC over the counter block and the
 encrypted text, with a key of its own.
@@ -185,8 +195,9 @@ are. In `Rattle.hmac_sha2.specs`, `hmac H B key text` is HMAC with the hash `H` 
 `HMAC_SHA256(key, data)` gives `result ≡ hmac sha256 64 key.now data.now`. In `Rattle.hkdf_sha2.specs`,
 `hkdf HMAC HashLen salt ikm info L` is the first `L` bytes of HKDF's output. In `Rattle.aes_core.specs`,
 `encrypt key block` and `decrypt key block` are FIPS 197's, and `Holds key rd_key rounds` says that an `AES_KEY` is the
-expansion of `key`. In `Rattle.aes_ctr.specs`, `ctr CIPH counter text` is the counter mode with the block cipher `CIPH`,
-such as `encrypt key`.
+expansion of `key`. In `Rattle.aes_sixteen.specs`, `HoldsPlanes key keys rounds` says the same of an `AES_PLANES`, and
+`block_of text j` is block `j` of a text. In `Rattle.aes_ctr.specs`, `ctr CIPH counter text` is the counter mode with
+the block cipher `CIPH`, such as `encrypt key`.
 
 In `Rattle.aes_gcm.specs`, `gcm_ae CIPH iv text aad` is the pair of the ciphertext and the tag, and
 `gcm_ad CIPH iv ciphertext aad tag` is `some` text or `none`. `Holds key gcm` says that an `AES_GCM_KEY` belongs to

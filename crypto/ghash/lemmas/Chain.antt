@@ -21,9 +21,9 @@ pub pad-whole : (X : List ℕ) → length X % 16 ≡ 0 → pad X ≡ X
 unfolding replicate
 pad-whole X whole = ap (λ n. X ++ replicate n 0) {y = 0} (omega whole) ∙ append-nil X
 
--- The zeros of X are those of what follows its first block.
-pub pad-more : (first rest : List ℕ) → length first ≡ 16 → pad (first ++ rest) ≡ first ++ pad rest
-pad-more first rest size =
+-- The zeros of X are those of what follows its first m blocks.
+pub pad-more : (first rest : List ℕ) (m : ℕ) → length first ≡ 16 * m → pad (first ++ rest) ≡ first ++ pad rest
+pad-more first rest m size =
     append_assoc first rest _
     ∙ ap (λ n. first ++ (rest ++ replicate n 0)) (omega (size, length-append first rest))
 

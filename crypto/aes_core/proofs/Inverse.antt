@@ -5,9 +5,11 @@
 
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes_core.crate.proofs.Bytes use byte-small
-from Rattle.aes_core.crate.proofs.Circuit use all_below, each_below
-from Rattle.aes_core.crate.proofs.Columns use sorted, xtimes-small, xtimes-xor
-from Rattle.aes_core.crate.proofs.State use cipher-keys, round_key-is
+from Rattle.aes_core.crate.proofs.Columns use xtimes-small
+from Rattle.aes_core.specs.Lemmas.Keys use round_key-is
+from Rattle.aes_core.specs.Lemmas.Products use sorted, xtimes-xor
+from Rattle.aes_core.specs.Lemmas.Tables use all_below, each_below
+from Rattle.aes_core.crate.proofs.State use cipher-keys
 from Rattle.aes_core.specs.Fips use
     Block, affine_bit, cipher, from_bits, inv_cipher, inv_mix_columns, inv_rounds, inv_sbox, inv_shift_rows,
     inv_sub_bytes, inverse, mix_columns, mul, place, power, round_key, rounds, sbox, sboxes, shift_rows, sub_bytes, sum,

@@ -7,9 +7,9 @@ has the details.
 
 ## What is proved
 
-**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the sixteen in `test`
-and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races between
-threads.
+**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the seventeen in
+`test` and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races
+between threads.
 
 - The proof covers a program with every crate below it, and with Rattle's standard library.
 - It reaches down to the x86-64 executable.
@@ -44,6 +44,10 @@ standard as the proof reads it. The contracts of `AES_encrypt` and `AES_decrypt`
 a key, which `AES_set_encrypt_key` and `AES_set_decrypt_key` promise when they return 0. A block cipher alone doesn't
 hide equal blocks and doesn't detect changes.
 
+**`AES_encrypt16` encrypts 16 blocks as FIPS 197 defines**, each by itself, for every key and all blocks. It uses the
+same `Fips.antt`. Its contract is about round keys that are kept bit by bit, and `AES_PLANES::new` promises them for an
+`AES_KEY` that `Holds` a key. The counter mode and AES-GCM are built on it.
+
 **AES in counter mode computes what NIST SP 800-38A defines**, for every key, counter block and message, with the whole
 block as the counter. [`Nist.antt`](crypto/aes_ctr/specs/Nist.antt) is its section 6.5 and the counter of appendix B.1.
 Nothing checks that no counter block is used twice with a key, which the standard asks for.
@@ -58,6 +62,9 @@ sealed gives the text back.
 Three things are not in those contracts. An IV that is used twice with a key breaks GCM completely, and nothing checks
 that. The contracts say what a tag is, and not that it can't be forged. And nothing says how long the comparison of two
 tags takes: the source reads all 16 bytes of both. No other mode is proved.
+
+AES-GCM uses no machine code of its own, and needs nothing trusted beyond what the other programs need. Rattle has no
+way to reach the processor's instructions for AES and GHASH, so they aren't used.
 
 **ChaCha20, Poly1305 and ChaCha20-Poly1305 compute what RFC 8439 defines**, for every key, every IV of 12 bytes and all
 additional data. The RFC as the proofs read it is in three files, for [sections 2.1 to
@@ -79,9 +86,10 @@ A program of yours that uses these crates needs its own build, and gets its own 
 
 | Question | What there is instead |
 |:--|:--|
-| Are the results right, outside the twelve proved crates? | OpenSSL's own vectors, 3,964 of them |
+| Are the results right, outside the thirteen proved crates? | OpenSSL's own vectors, 3,964 of them |
 | Can those other crates panic? A panic is defined behaviour | Nothing beyond the tests |
-| Does anything take the same time for every key? | Nothing is proved or measured. [This table](README.md#security) says what the source does. Removing CBC padding depends on the data |
+| Does anything take the same time for every key? | Nothing is proved. [This table](README.md#security) says what the source does. One program with AES-GCM ran the same instructions and used the same addresses for 100 keys and messages of one length, which is a test and covers that program only. Removing CBC padding depends on the data |
+| Does a program check that the processor has AVX2? | No. Without it, a program ends at the first instruction that is missing. AES-GCM and the counter mode reach one before they write to the text. This follows from the code, and wasn't tried |
 | Are keys erased after use? | They are not |
 | Can a program run out of memory or stack? | Nothing. Either one ends the program, and the theorem allows that |
 
@@ -98,7 +106,8 @@ proof comes with the result.
   is known to compile some programs wrongly. Such a program still gets its proof, but of something other than what the
   source says. The tests run the programs that were proved, so they would show a wrong result.
 - **The definitions**: what that form means, the logic, and the contracts of the standard library.
-- **The machine model**: an x86-64-v3 processor and Linux, as Rattle describes them.
+- **The machine model**: an x86-64-v3 processor and Linux, as Rattle describes them. That includes AVX2, which not every
+  x86-64 processor has.
 - **The build**: Rattle's own executable, Bazel and its caches.
 
 ## Known problems
