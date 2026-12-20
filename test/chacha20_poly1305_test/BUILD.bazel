@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "chacha20_poly1305_test",
+    deps = [
+        "@rattle//library/std",
+        "//crypto/chacha20_poly1305:chacha20_poly1305",
+        "//crypto/sha256:sha256",
+        "//test/testutil:testutil",
+    ],
+)

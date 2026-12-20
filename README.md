@@ -13,8 +13,8 @@
 <p align="center">
   <a href="#what-is-proved"><img src="https://img.shields.io/badge/proofs-machine--checked-brightgreen" alt="proofs: machine-checked" /></a>
   <img src="https://img.shields.io/badge/memory%20safety-proved-brightgreen" alt="memory safety: proved" />
-  <img src="https://img.shields.io/badge/SHA--2%2C%20SHA--3%2C%20HMAC%2C%20HKDF%20and%20AES--GCM-proved%20against%20their%20standards-brightgreen" alt="SHA-2, SHA-3, HMAC, HKDF and AES-GCM: proved against their standards" />
-  <a href="#tests"><img src="https://img.shields.io/badge/tests-8%2C183%20passed-blue" alt="tests: 8,183 passed" /></a>
+  <img src="https://img.shields.io/badge/SHA--2%2C%20SHA--3%2C%20HMAC%2C%20HKDF%2C%20AES--GCM%20and%20ChaCha20--Poly1305-proved%20against%20their%20standards-brightgreen" alt="SHA-2, SHA-3, HMAC, HKDF, AES-GCM and ChaCha20-Poly1305: proved against their standards" />
+  <a href="#tests"><img src="https://img.shields.io/badge/tests-10%2C509%20passed-blue" alt="tests: 10,509 passed" /></a>
   <a href="#security"><img src="https://img.shields.io/badge/status-research%2C%20unaudited-orange" alt="status: research, unaudited" /></a>
 </p>
 
@@ -47,11 +47,12 @@
 
 The port keeps OpenSSL's structure, its names and its test vectors, so that you can read it beside the C code. The build
 proves that all of it is free of undefined behaviour, such as reading past the end of a buffer or using freed memory.
-SHA-2, SHA-3, HMAC, HKDF and AES-GCM, with the AES block cipher and its counter mode, go further: they are proved to
-compute what their standards define.
+SHA-2, SHA-3, HMAC, HKDF, AES-GCM and ChaCha20-Poly1305, with the ciphers and tags that the last two are made of, go
+further: they are proved to compute what their standards define.
 
 ```rust
 use aes_gcm::{AES_GCM_KEY, AES_GCM_seal};
+use chacha20_poly1305::ChaCha20_Poly1305_seal;
 use hkdf_sha2::HKDF_SHA256;
 use hmac_sha2::HMAC_SHA256;
 use sha256::SHA256;
@@ -65,12 +66,15 @@ HKDF_SHA256(b"salt", b"a secret", b"its use", &mut key);  // proved to be the ke
 let mut text = *b"a message of any length";
 let gcm = AES_GCM_KEY::new(&key).unwrap();
 let tag = AES_GCM_seal(&gcm, &[1; 12], b"", &mut text);  // proved to encrypt as SP 800-38D defines
+HKDF_SHA256(b"salt", b"a secret", b"another use", &mut key);
+let tag = ChaCha20_Poly1305_seal(&key, &[1; 12], b"", &mut text);  // proved to encrypt as RFC 8439 defines
 ```
 
 ## Features
 
 - **Hashes**: SHA-1, SHA-2, SHA-3 and SHAKE.
-- **Ciphers**: AES with 128, 192 and 256 bits, in nine [modes](#coverage), among them GCM, CCM and XTS.
+- **Ciphers**: AES with 128, 192 and 256 bits, in nine [modes](#coverage), among them GCM, CCM and XTS, and
+  ChaCha20-Poly1305.
 - **MACs and key derivation**: HMAC, CMAC, GMAC, KMAC, HKDF, the KDF of TLS 1.3 and PBKDF2.
 - **No `unsafe` and no foreign code**: no C and no assembly.
 - **OpenSSL's own vectors**: 3,964 of them pass, and 28 that need other algorithms are skipped.
@@ -113,6 +117,7 @@ one seed gives two keys
 the block comes back
 and so does the message
 a changed message is refused
+and so is a note from another page
 
 digest_test: 74 passed, 0 failed, 0 skipped
 cipher_test: 3206 passed, 0 failed, 1 skipped
@@ -127,6 +132,9 @@ aes_core_test: 919 passed, 0 failed, 0 skipped
 aes_ctr_test: 311 passed, 0 failed, 0 skipped
 ghash_test: 301 passed, 0 failed, 0 skipped
 aes_gcm_test: 488 passed, 0 failed, 0 skipped
+chacha_test: 651 passed, 0 failed, 0 skipped
+poly1305_test: 102 passed, 0 failed, 0 skipped
+chacha20_poly1305_test: 1573 passed, 0 failed, 0 skipped
 ```
 
 ### Without Rattle
@@ -196,6 +204,9 @@ that pass.
 | [AES in counter mode](crypto/aes_ctr) | Proved | Proved | Proved against SP 800-38A | Specification, Timing, Erasure, Counters |
 | [GHASH](crypto/ghash) | Proved | Proved | Proved against SP 800-38D | Specification, Timing, Erasure |
 | [AES-GCM for a whole message](crypto/aes_gcm) | Proved | Proved | Proved against SP 800-38D | Specification, Timing, Erasure, IVs |
+| [ChaCha20](crypto/chacha) | Proved | Proved | Proved against RFC 8439 | Specification, Timing, Erasure, Counters |
+| [Poly1305](crypto/poly1305) | Proved | Proved | Proved against RFC 8439 | Specification, Timing, Erasure, One key |
+| [ChaCha20-Poly1305 for a whole message](crypto/chacha20_poly1305) | Proved | Proved | Proved against RFC 8439 | Specification, Timing, Erasure, IVs |
 | [Other hashes](crypto/evp/md) | Proved | No claim | Tested: 74 | Timing, Erasure |
 | [AES in all its modes](crypto/evp/cipher) | Proved | No claim | Tested: 3,206 | Timing, Erasure, Padding, Early output |
 | [HMAC by name](crypto/hmac), [CMAC](crypto/cmac), [GMAC, KMAC](providers/implementations/macs) | Proved | No claim | Tested: 70 | Timing, Erasure |
@@ -205,8 +216,12 @@ that pass.
   states it. If that file is wrong, the proof is of the wrong thing.
 - **Timing**: nothing is proved or measured. [Security](#security) says what the source does.
 - **Erasure**: keys and messages stay in memory after use.
-- **Counters**: counter mode gives a text away if a counter block is used twice with a key. Nothing checks that.
-- **IVs**: an IV that is used twice with a key breaks GCM completely. Nothing checks that. See [below](#aes-gcm).
+- **Counters**: counter mode gives a text away if a counter block is used twice with a key, and so does ChaCha20 if an
+  IV and a block number are. Nothing checks that.
+- **IVs**: an IV that is used twice with a key breaks GCM completely, and for ChaCha20-Poly1305 it gives away the XOR of
+  both texts and lets others forge messages with that IV. Nothing checks that. See [GCM](#aes-gcm) and
+  [ChaCha20-Poly1305](#chacha20-poly1305).
+- **One key**: a key of Poly1305 is for one message only. Nothing checks that.
 - **Padding**: when CBC removes its padding, the time depends on the decrypted data, as in OpenSSL. Authenticate the
   ciphertext before you decrypt it.
 - **Early output**: this GCM hands out decrypted data before `EVP_CipherFinal_ex` checks the tag, as in OpenSSL. Use
@@ -379,6 +394,68 @@ NIST.
 [mikolalysenko/ratgnix](https://github.com/mikolalysenko/ratgnix/blob/174e10f0c1b44198c7ccabfff7a44dff4fb0f53b/crates/tls/src/gcm.rt)
 has AES-128-GCM in Rattle too. When we looked on 2026-12-20, it had no contract that says what it computes.
 
+### ChaCha20-Poly1305
+
+[`crypto/chacha20_poly1305`](crypto/chacha20_poly1305) encrypts and authenticates a whole message in place, without AES.
+The definition is [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439) in three files with its section numbers:
+[ChaCha20](crypto/chacha/specs/Rfc.antt), [Poly1305](crypto/poly1305/specs/Rfc.antt), whose arithmetic is that on
+numbers of any size modulo 2^130 - 5, and [how the two are joined](crypto/chacha20_poly1305/specs/Rfc.antt). The
+contract covers every key of 32 bytes, IV of 12 bytes and additional data:
+
+```rust
+pub fn ChaCha20_Poly1305_seal(
+    key: &[u8; 32],
+    iv: &[u8; 12],
+    aad: &[u8],
+    text: &mut [u8],
+) -> Result<[u8; 16], CHACHA20_POLY1305_ERROR>
+    ensures sealed {
+        length text.old ≤ specs.P_MAX →
+          let (ciphertext, tag) : List ℕ × List ℕ =
+            specs.chacha20_aead_encrypt key.now iv.now aad.now text.old in
+            (result ≡ Ok tag) × (text.new ≡ ciphertext)
+    }
+    ensures refused {
+        specs.P_MAX < length text.old →
+          (result ≡ Err types.CHACHA20_POLY1305_ERROR.Length) × (text.new ≡ text.old)
+    }
+```
+
+`P_MAX` is the RFC's limit on a text, 64 bytes less than 256 GiB. `ChaCha20_Poly1305_open` checks the tag before it
+decrypts. It is proved that a right tag gives the text, that a wrong one gives an error and leaves the ciphertext in the
+buffer, and that what was sealed comes back when it is opened.
+
+> [!CAUTION]
+> **Never use an IV twice with the same key.** Whoever sees two such messages learns the XOR of their texts, and can
+> work out how to forge others with that IV. Nothing here checks that. An IV that is the number of the message never
+> repeats, if one sender alone uses the key.
+
+The contract says what the tag is. As with GCM, no proof here is about how hard it is to forge one.
+
+The two parts can be called alone. [`ChaCha20_ctr32`](crypto/chacha/src/xor.rt) encrypts in place from any block number
+on, and works on eight blocks at a time with vectors. Its contract asks that the numbers stay below 2^32, where the
+RFC's key stream ends. [`Poly1305_Update`](crypto/poly1305/src/lib.rt) takes a message in pieces of any length. The code
+is OpenSSL's for 128-bit integers, which reduces the sum only in part after each block, and the proof shows that the tag
+is still the RFC's. It also checks that the definitions give the RFC's examples, with the seven tags of appendix A.3
+that were made to find wrong carries.
+
+**Others did this too.** The ChaCha20 here and its proof are from
+[chacha20-rattle](https://github.com/jiayaoqijia/chacha20-rattle/tree/288cc4bf2f41279cfc2f8fa718a7e54530a24894), which
+has the same author.
+[oddurs/sidewinder](https://github.com/oddurs/sidewinder/tree/d3fef8bb1f192a9bcce87e666b105817a46b1047) has ChaCha20,
+Poly1305 and this AEAD in place, all proved against RFC 8439, and proofs of kernels in machine code as well.
+[greglum/kurokeep-rattle](https://github.com/greglum/kurokeep-rattle/tree/d0c0b38b31634c7415a20875220d88fc6dbc8d2f/crates/chacha20poly1305)
+proves sealing and opening into a new buffer.
+[safdafang/rattle-crypto](https://github.com/safdafang/rattle-crypto/tree/f8c04ae78eb9a23abd0f68c13692b89665d924f8)
+proves the encryption, and
+[jsl/cascabel](https://github.com/jsl/cascabel/tree/f209459782627b522df3da12f477b44491cb7e34/crypto) proves its
+ChaCha20, but no contract of theirs says what the tag is.
+[apenugon/rattle-seeds](https://github.com/apenugon/rattle-seeds/tree/4e7ee0d92c29f66f9c19b4340a8e11a98b28b30d/chacha20poly1305)
+promises the lengths of the results, and
+[mikolalysenko/ratgnix](https://github.com/mikolalysenko/ratgnix/blob/174e10f0c1b44198c7ccabfff7a44dff4fb0f53b/crates/tls/src/aead.rt)
+has no contract. What is added here is OpenSSL's interface, a Poly1305 that takes its message in pieces of any length,
+and a check of the text's length at run time.
+
 ### Everything else
 
 These files have no contracts. The build proves that they have no undefined behaviour, whatever the input. A wrong index
@@ -393,7 +470,8 @@ right is only tested.
 - **The contracts.** A proof shows that the code does what they say, not that they say what you want. They are the part
   to review: the definitions in `specs`, and the contracts in `src`, of [`sha256`](crypto/sha256),
   [`sha512`](crypto/sha512), [`sha3`](crypto/sha3), [`hmac_sha2`](crypto/hmac_sha2), [`hkdf_sha2`](crypto/hkdf_sha2),
-  [`aes_core`](crypto/aes_core), [`aes_ctr`](crypto/aes_ctr), [`ghash`](crypto/ghash) and [`aes_gcm`](crypto/aes_gcm).
+  [`aes_core`](crypto/aes_core), [`aes_ctr`](crypto/aes_ctr), [`ghash`](crypto/ghash), [`aes_gcm`](crypto/aes_gcm),
+  [`chacha`](crypto/chacha), [`poly1305`](crypto/poly1305) and [`chacha20_poly1305`](crypto/chacha20_poly1305).
 - **Rattle.** The proof is as good as AnTT's checker, the front end that reads the source, the contracts of the
   standard library, and the model of the processor and of Linux. Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
   lists these, with the holes that are known.
@@ -421,6 +499,9 @@ Memory safety came for free, and correctness did not. Lines, without comments an
 | `crypto/aes_ctr`: computes what SP 800-38A defines | 29 | 22 | 223 |
 | `crypto/ghash`: computes the GHASH of SP 800-38D | 60 | 60 | 343 |
 | `crypto/aes_gcm`: computes what SP 800-38D defines | 128 | 128 | 664 |
+| `crypto/chacha`: computes the ChaCha20 of RFC 8439 | 330 | 214 | 1,144 |
+| `crypto/poly1305`: computes the Poly1305 of RFC 8439 | 117 | 80 | 621 |
+| `crypto/chacha20_poly1305`: computes the AEAD of RFC 8439 | 79 | 69 | 203 |
 
 - **Rattle found the proofs of memory safety by itself.** The ported files have no contract and no hint.
 - **The first hash took about four lines of proof for each line of code.** A reviewer can skip those, since the build
@@ -434,6 +515,8 @@ Memory safety came for free, and correctness did not. Lines, without comments an
   word, and the proof has to show that no byte disturbs another. After that, 256 cases settle the S-box.
 - **GHASH and GCM took about five lines of proof for each line of code.** GCM uses the contracts of the block cipher,
   the counter mode and GHASH, and nothing about their code had to be proved again.
+- **ChaCha20-Poly1305 took almost four lines of proof for each line of code.** More than half of them belong to the
+  ChaCha20, which works on vectors. For Poly1305, a handful of lemmas on numbers modulo 2^130 - 5 settle every carry.
 - **Tests and proofs answer different questions.** OpenSSL's 3,964 vectors speak for 3,964 inputs, and the contract of
   `SHA256` speaks for every input. A contract can say the wrong thing and still be proved, so the proved code runs the
   vectors too.
@@ -451,6 +534,9 @@ Memory safety came for free, and correctness did not. Lines, without comments an
 | `crypto/modes` | [`crypto/modes`](crypto/modes) | CBC, CFB, OFB, CTR, GCM, CCM, XTS, key wrap with and without padding |
 | `crypto/modes/ctr128.c` | [`crypto/aes_ctr`](crypto/aes_ctr) | CTR with AES for a whole message, with proofs |
 | `crypto/modes/gcm128.c` | [`crypto/ghash`](crypto/ghash), [`crypto/aes_gcm`](crypto/aes_gcm) | GHASH, and GCM with AES for a whole message, with proofs |
+| `crypto/chacha/chacha_enc.c` | [`crypto/chacha`](crypto/chacha) | ChaCha20 for a text in place, with proofs |
+| `crypto/poly1305/poly1305.c` | [`crypto/poly1305`](crypto/poly1305) | Poly1305, with proofs |
+| `providers/implementations/ciphers`, ChaCha20-Poly1305 | [`crypto/chacha20_poly1305`](crypto/chacha20_poly1305) | ChaCha20-Poly1305 for a whole message, with proofs |
 | `crypto/cmac` | [`crypto/cmac`](crypto/cmac) | CMAC |
 | `crypto/hmac` | [`crypto/hmac`](crypto/hmac) | HMAC with any of the hashes |
 | `crypto/hmac` | [`crypto/hmac_sha2`](crypto/hmac_sha2) | HMAC with SHA-224, SHA-256, SHA-384 and SHA-512, with proofs |
@@ -481,12 +567,15 @@ The functions keep OpenSSL's names, and most return 1 or 0 as they do in C. But 
   `ossl_sha3_squeeze` takes the output from. So no message can go on after its output has begun.
 - **The proved GCM takes a whole message in one call**, and only makes and accepts tags of 16 bytes. Its functions have
   no counterpart in OpenSSL. The port has OpenSSL's calls for messages in pieces, and shorter tags.
+- **ChaCha20-Poly1305 works the same way**, and takes IVs of 12 bytes and tags of 16 only. It isn't reachable by name
+  through `crypto/evp`. `ChaCha20_ctr32` takes the key, the block number and the IV instead of the words of the state.
 - **The proved HKDF accepts an output of length 0**, as RFC 5869 does. OpenSSL refuses it.
 
 ## Design
 
 Each crate stands where OpenSSL has its code, and uses the same ones below it. An arrow goes from a crate to one that
-uses it. The proved crates stand on their own, and the tests compare them with the ports.
+uses it. The proved crates stand on their own, and the tests compare them with the ports. ChaCha20 and Poly1305 have no
+port here, and are compared with OpenSSL itself.
 
 ```mermaid
 flowchart LR
@@ -506,6 +595,8 @@ flowchart LR
         aes2 --> gcm2["crypto/aes_gcm<br/>AES-GCM"]
         ctr2 --> gcm2
         ghash2["crypto/ghash<br/>GHASH"] --> gcm2
+        chacha["crypto/chacha<br/>ChaCha20"] --> aead["crypto/chacha20_poly1305<br/>ChaCha20-Poly1305"]
+        poly["crypto/poly1305<br/>Poly1305"] --> aead
     end
     subgraph providers
         macs["macs<br/>GMAC, KMAC"]
@@ -517,7 +608,7 @@ flowchart LR
     hmac --> kdfs
     classDef proved fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
     classDef safe fill:#d0ebff,stroke:#1971c2,color:#1b1b1b
-    class sha256,sha512,sha3,hmac2,hkdf2,aes2,ctr2,ghash2,gcm2 proved
+    class sha256,sha512,sha3,hmac2,hkdf2,aes2,ctr2,ghash2,gcm2,chacha,poly,aead proved
     class sha,md,hmac,aes,modes,cipher,cmac,macs,kdfs safe
 ```
 
@@ -526,7 +617,7 @@ Green is proved against the standard, and blue is proved to have no undefined be
 | Folder | Contents |
 |:--|:--|
 | [`crypto`](crypto), [`providers`](providers) | The port, in OpenSSL's folders |
-| [`crypto/sha256`](crypto/sha256), [`crypto/sha512`](crypto/sha512), [`crypto/sha3`](crypto/sha3), [`crypto/hmac_sha2`](crypto/hmac_sha2), [`crypto/hkdf_sha2`](crypto/hkdf_sha2), [`crypto/aes_core`](crypto/aes_core), [`crypto/aes_ctr`](crypto/aes_ctr), [`crypto/ghash`](crypto/ghash), [`crypto/aes_gcm`](crypto/aes_gcm) | The proved crates, with their `specs` and `proofs` |
+| [`crypto/sha256`](crypto/sha256), [`crypto/sha512`](crypto/sha512), [`crypto/sha3`](crypto/sha3), [`crypto/hmac_sha2`](crypto/hmac_sha2), [`crypto/hkdf_sha2`](crypto/hkdf_sha2), [`crypto/aes_core`](crypto/aes_core), [`crypto/aes_ctr`](crypto/aes_ctr), [`crypto/ghash`](crypto/ghash), [`crypto/aes_gcm`](crypto/aes_gcm), [`crypto/chacha`](crypto/chacha), [`crypto/poly1305`](crypto/poly1305), [`crypto/chacha20_poly1305`](crypto/chacha20_poly1305) | The proved crates, with their `specs` and `proofs` |
 | [`test`](test) | The test programs, and OpenSSL's vectors in `test/recipes` |
 | [`example`](example) | A small program with a contract and its proof, to start from |
 | [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
@@ -552,20 +643,31 @@ with programs that Rattle has verified:
 | `aes_ctr_test` | 311 | 0 | 0 |
 | `ghash_test` | 301 | 0 | 0 |
 | `aes_gcm_test` | 488 | 0 | 0 |
+| `chacha_test` | 651 | 0 | 0 |
+| `poly1305_test` | 102 | 0 | 0 |
+| `chacha20_poly1305_test` | 1,573 | 0 | 0 |
 
-A case is skipped if its algorithm isn't ported, or if it only applies to OpenSSL's FIPS provider. The last nine
-programs run the proved crates, and also compare them with the ports of the C code: the hashes for every length up to
-300 bytes, cut at every place, SHA-3 and SHAKE the same for messages and outputs of up to 340 bytes, HMAC for every key
-of up to 300 bytes, HKDF for every output of up to 300 bytes and around the limit of 255 blocks, AES for 600 keys with
-20 blocks each, in both directions, the counter mode for every message of up to 300 bytes, and GCM for every length up
-to 300 bytes of the text, of the additional data and of the IV. Each of those GCM messages is opened again, and refused
-once a bit of its text, tag, IV or additional data has changed. In 12 more cases, the 32 bits that GCM counts with wrap
-around inside the text. `sha3_test` also compares each of the six functions with Python's `hashlib`, for every length up
-to 1,000 bytes. `hkdf_sha2_test` runs the three test cases of RFC 5869 for SHA-256, and 562 steps of TLS 1.3, which are
-HKDF with labels.
+A case is skipped if its algorithm isn't ported, or if it only applies to OpenSSL's FIPS provider. The last twelve
+programs run the proved crates. Nine of them also compare these with the ports of the C code: the hashes for every
+length up to 300 bytes, cut at every place, SHA-3 and SHAKE the same for messages and outputs of up to 340 bytes, HMAC
+for every key of up to 300 bytes, HKDF for every output of up to 300 bytes and around the limit of 255 blocks, AES for
+600 keys with 20 blocks each, in both directions, the counter mode for every message of up to 300 bytes, and GCM for
+every length up to 300 bytes of the text, of the additional data and of the IV. Each of those GCM messages is opened
+again, and refused once a bit of its text, tag, IV or additional data has changed. In 12 more cases, the 32 bits that
+GCM counts with wrap around inside the text. `sha3_test` also compares each of the six functions with Python's
+`hashlib`, for every length up to 1,000 bytes. `hkdf_sha2_test` runs the three test cases of RFC 5869 for SHA-256, and
+562 steps of TLS 1.3, which are HKDF with labels.
+
+The last three programs run examples of RFC 8439, and compare the results with those of OpenSSL 3.0.13, which were
+computed with Python's `cryptography`. ChaCha20 runs for every length up to 1,000 bytes, up to the last block number,
+and for texts in two parts. Poly1305 runs for every length up to 1,000 bytes, for 44,400 messages of blocks that bring
+its sum close to a carry or to 2^130 - 5, and for messages of up to 80 bytes in three pieces, cut at every two places.
+The AEAD runs for every length of the text up to 1,000 bytes and of the additional data up to 300 bytes, and opens each
+message again. It refuses a message once a bit of its text, tag, IV, key or additional data has changed. The check of a
+text's length is a function of its own, `ChaCha20_Poly1305_supported`, so the limit is tested without a text of 256 GiB.
 
 <details>
-<summary><b>110 planted bugs, and the build refused each of them</b></summary>
+<summary><b>150 planted bugs, and the build refused each of them</b></summary>
 
 A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time:
 
@@ -609,6 +711,20 @@ A contract can be proved and still say too little. As a check on that, these bug
   wrong half, lengths in bytes, the two lengths swapped, the additional data left out, a tag that is the bare hash, one
   that is hidden with the hash key, only 12 bytes of the tags compared, only the last one, and differences that cancel
   each other
+- **ChaCha20**: a rotation by 13 for 12, two words of a diagonal swapped, 18 rounds for a short text, 18 for a long one,
+  the wrong row added at the end, the second of two blocks with the number of the first, two of eight blocks with the
+  same number, a wrong digit in a constant, two words of the IV swapped, a block number that starts again in each round
+  of the loop, and the last two parts of a text with the same block of key stream
+- **Poly1305**: bits of r not cleared, a whole block without the bit above it, a short block without its byte 1, one
+  with the bit of a whole block as well, a wrong factor in place of 2^130, four lost carries or bits (in the product, in
+  adding a block, above 2^130, in adding s), 2^130 - 5 itself not reduced at the end, s from the wrong half of the key,
+  a full block left waiting, and waiting bytes lost when the next piece comes
+- **ChaCha20-Poly1305**: the tag made from the text before its encryption, the text encrypted from the block that the
+  tag uses, the tag's key from block 1, or from the second half of block 0, 16 zeros after a whole last block, the zeros
+  after the text counted from the additional data, the two lengths swapped, one of them with its highest byte first, one
+  in bits, the last byte of the tags not compared, only the last one compared, a tag that isn't checked, the text
+  decrypted before the check, a text that is one block too long, the longest text refused, and a wrong tag reported as a
+  wrong length
 
 Some proofs name the steps of the code, so a build also refuses a change there that does no harm. Each bug was
 therefore read against its contract too, and breaks it.
@@ -620,7 +736,8 @@ expect it to be slower than OpenSSL's assembly. The proved AES was timed against
 encrypting a block and decrypting one took the same time, within 5%. A block took 1.1 to 1.8 microseconds. The proved
 SHA-3 took less than half the time of its port, and 0.12 milliseconds for a message of 16 KiB. The proved GCM took 17%
 less time than the port for a text of 16 KiB, which was 1.3 milliseconds, and 64% less for additional data of that
-length, which is only hashed.
+length, which is only hashed. The proved ChaCha20-Poly1305 took 16 to 23 microseconds for a text of 16 KiB, which is
+about a hundredth of the time of that GCM.
 
 ## Security
 
@@ -636,6 +753,7 @@ have.
 | Part | In the source, branches and memory accesses depend on |
 |:--|:--|
 | AES and its modes, with GHASH | Lengths, and not on keys or data. There is no lookup table. XTS refuses a key with two equal halves |
+| ChaCha20 and Poly1305 | Lengths, and not on keys or data. There is no lookup table |
 | Comparing tags | Their length, and then the result |
 | Removing CBC padding | **The decrypted data** |
 | Unwrapping a key | Whether the check passes, and with padding the length of the key |
@@ -648,8 +766,8 @@ Report bugs in OpenSSL itself to [OpenSSL](https://openssl-library.org/policies/
 ## Use it with an AI model
 
 [`skills/openssl-rattle`](skills/openssl-rattle/SKILL.md) is a skill for Claude Code and other tools that read [Agent
-Skills](https://agentskills.io). It tells the model how to add the proved hashes, HMAC, HKDF and AES-GCM to a project,
-what they promise, and which parts are only tested. In Claude Code:
+Skills](https://agentskills.io). It tells the model how to add the proved hashes, HMAC, HKDF, AES-GCM and
+ChaCha20-Poly1305 to a project, what they promise, and which parts are only tested. In Claude Code:
 
 ```
 /plugin marketplace add jiayaoqijia/openssl-rattle
@@ -694,7 +812,8 @@ proofs. The proved crates need Rattle.
 `crypto/sha`, `crypto/hmac`, `crypto/aes` and `providers/implementations/kdfs` are the ports of the C code, which the
 other crates use. `crypto/sha256`, `crypto/sha512`, `crypto/sha3`, `crypto/hmac_sha2`, `crypto/hkdf_sha2` and
 `crypto/aes_core` are the ones with proofs, and the tests compare the two. `crypto/aes_ctr`, `crypto/ghash` and
-`crypto/aes_gcm` are the same for two of the modes in `crypto/modes`.
+`crypto/aes_gcm` are the same for two of the modes in `crypto/modes`. ChaCha20 and Poly1305 are here only once, with
+proofs.
 
 ### Do I have to read the proofs?
 
