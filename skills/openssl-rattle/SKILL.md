@@ -1,13 +1,13 @@
 ---
 name: openssl-rattle
-description: "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2, HMAC and HKDF proved against FIPS 180-4, FIPS 198-1 and RFC 5869. Use when Rattle code (.rt files) needs SHA-256, SHA-512, HMAC, HKDF or digests, or SHA-1, SHA-3, AES-GCM, CMAC or PBKDF2, when porting code that calls libcrypto or uses the `sha2` crate, or when a proof has to say what a digest, a MAC or a derived key is."
+description: "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2, HMAC, HKDF and the AES block cipher proved against FIPS 180-4, FIPS 198-1, RFC 5869 and FIPS 197. Use when Rattle code (.rt files) needs SHA-256, SHA-512, HMAC, HKDF, AES or digests, or SHA-1, SHA-3, AES-GCM, CMAC or PBKDF2, when porting code that calls libcrypto or uses the `sha2` crate, or when a proof has to say what a digest, a MAC, a derived key or an encrypted block is."
 license: GPL-3.0-only
 ---
 
 # openssl-rattle
 
-Parts of OpenSSL's libcrypto in Rattle. SHA-2, and HMAC and HKDF with it, are proved correct. The rest is only memory
-safe.
+Parts of OpenSSL's libcrypto in Rattle. SHA-2, HMAC and HKDF with it, and AES on one block are proved correct. The rest
+is only memory safe.
 
 ## Set up
 
@@ -39,16 +39,17 @@ library checks it.
 | SHA-512, SHA-384, SHA-512/224, SHA-512/256 | `@openssl_rattle//crypto/sha512` | The same |
 | HMAC with SHA-224, SHA-256, SHA-384 or SHA-512 | `@openssl_rattle//crypto/hmac_sha2` | It computes what FIPS 198-1 defines, and never panics |
 | HKDF with SHA-224, SHA-256, SHA-384 or SHA-512 | `@openssl_rattle//crypto/hkdf_sha2` | It computes what RFC 5869 defines, and never panics |
+| AES on one block of 16 bytes | `@openssl_rattle//crypto/aes_core` | It computes what FIPS 197 defines, and never panics |
 | Other hashes | `@openssl_rattle//crypto/evp/md` | Only that there is no undefined behaviour |
 | AES in its modes | `@openssl_rattle//crypto/evp/cipher` | The same as for other hashes |
 | HMAC with another hash, CMAC | `@openssl_rattle//crypto/hmac`, `@openssl_rattle//crypto/cmac` | The same |
 | GMAC, KMAC | `@openssl_rattle//providers/implementations/macs` | The same |
 | HKDF with another hash, TLS 1.3's KDF, PBKDF2 | `@openssl_rattle//providers/implementations/kdfs` | The same |
 
-Tell the user which of these a claim rests on. Never say that AES, HMAC from `crypto/hmac` or HKDF from
-`providers/implementations/kdfs` is proved correct: they are only tested, with OpenSSL's own vectors. Nobody has audited
-any of it, and nothing is proved about timing. So **don't use it to protect real data**, and say so if the user is about
-to.
+Tell the user which of these a claim rests on. Never say that AES-GCM or another mode of AES, HMAC from `crypto/hmac` or
+HKDF from `providers/implementations/kdfs` is proved correct: they are only tested, with OpenSSL's own vectors. Nobody
+has audited any of it, and nothing is proved about timing. So **don't use it to protect real data**, and say so if the
+user is about to.
 
 ## Call it
 
@@ -79,6 +80,20 @@ HKDF_SHA256(salt, secret, b"file key", &mut key);
 Give each use of a secret its own info, and don't derive keys from a password this way. `HKDF_SHA256_Extract` and
 `HKDF_SHA256_Expand` are the two steps.
 
+AES from `aes_core` works on one block with an expanded key, which serves both directions:
+
+```rattle
+use aes_core::{AES_KEY, AES_decrypt, AES_encrypt, AES_set_encrypt_key};
+
+let mut schedule = AES_KEY::new();
+AES_set_encrypt_key(&key, 256, &mut schedule);   // 0, or -2 if the size isn't 128, 192 or 256, or isn't the key's
+let secret: [u8; 16] = AES_encrypt(b"sixteen letters.", &schedule);
+assert!(AES_decrypt(&secret, &schedule) == *b"sixteen letters.");
+```
+
+Don't encrypt a message by calling it on each block, which is ECB and shows which blocks are equal. For messages, take
+GCM from `crypto/evp/cipher`, and tell the user that the mode is tested and not proved.
+
 Two things work as in OpenSSL and are easy to get wrong. GCM writes decrypted data before it has checked the tag, so use
 none of it until `EVP_CipherFinal_ex` returns 1. And removing CBC padding takes a time that depends on the data, so
 authenticate the ciphertext before you decrypt it.
@@ -92,8 +107,9 @@ The names are OpenSSL's, but the proved functions return their results instead o
 `SHA256(data)` gives `result ≡ sha256 data.now`. For the calls in pieces, `Holds iv256 message` says which message the
 context has taken so far. `Rattle.sha512.specs` has the same for SHA-512 and its variants. In `Rattle.hmac_sha2.specs`,
 `hmac H B key text` is HMAC with the hash `H` on blocks of `B` bytes, and `HMAC_SHA256(key, data)` gives
-`result ≡ hmac sha256 64 key.now data.now`. In `Rattle.hkdf_sha2.specs`, `hkdf HMAC HashLen salt ikm info L` is the first
-`L` bytes of HKDF's output.
+`result ≡ hmac sha256 64 key.now data.now`. In `Rattle.hkdf_sha2.specs`, `hkdf HMAC HashLen salt ikm info L` is the
+first `L` bytes of HKDF's output. In `Rattle.aes_core.specs`, `encrypt key block` and `decrypt key block` are FIPS
+197's, and `Holds key rd_key rounds` says that an `AES_KEY` is the expansion of `key`.
 
 ```rattle
 ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
@@ -111,7 +127,8 @@ from `Rattle.core.specs.Lemmas.Auto`, and write `pub ruleset default_tactic = (a
 prove that two messages are equal, so a contract can't promise that. This comparison may stop at the first difference:
 that's fine for a checksum, but not for a MAC.
 
-The same tactic proves a contract about a derived key. Both functions are in [`example`](../../example):
+The same tactic proves contracts about a derived key and about a block. All of these functions are in
+[`example`](../../example):
 
 ```rattle
 ghost { from Rattle.hmac_sha2.specs use hmac };
@@ -126,6 +143,22 @@ pub fn file_key(secret: &[u8], salt: &[u8]) -> [u8; 32]
     key
 }
 ```
+
+```rattle
+ghost { from Rattle.aes_core.specs use encrypt };
+
+pub fn one_block(key: &[u8; 32], block: &[u8; 16]) -> [u8; 16]
+    ensures { result ≡ encrypt key.now block.now }
+{
+    let mut schedule = AES_KEY::new();
+    AES_set_encrypt_key(key, 256, &mut schedule);
+    AES_encrypt(block, &schedule)
+}
+```
+
+An `AES_KEY` that comes from a caller says nothing about its key. Let such a function require
+`Holds k key.now.rd_key key.now.rounds`, or keep the key beside it. `AES_decrypt` also has a clause `undoes`: the block
+comes back if it was encrypted with the same key.
 
 If the slice's length isn't known, use `done` or `too_long` in the contract of `HKDF_SHA256`, whichever applies.
 

@@ -7,7 +7,7 @@ has the details.
 
 ## What is proved
 
-**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the eight in `test`
+**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the nine in `test`
 and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races between
 threads.
 
@@ -31,13 +31,19 @@ length. Its [`Rfc.antt`](crypto/hkdf_sha2/specs/Rfc.antt) says what HKDF is for 
 blocks is refused, and stays as it was. RFC 5869 asks for a pseudorandom key of at least one hash length in Expand: the
 contract holds for shorter ones too, and nothing checks that a key is long enough or secret.
 
+**AES-128, AES-192 and AES-256 on one block compute what FIPS 197 defines**, in both directions, for every key and every
+block, and decryption gives back what encryption was given. [`Fips.antt`](crypto/aes_core/specs/Fips.antt) is the
+standard as the proof reads it. The contracts of `AES_encrypt` and `AES_decrypt` are about an expanded key that `Holds`
+a key, which `AES_set_encrypt_key` and `AES_set_decrypt_key` promise when they return 0. No mode of AES is proved: a
+block cipher alone doesn't hide equal blocks and doesn't detect changes.
+
 A program of yours that uses these crates needs its own build, and gets its own proof.
 
 ## What is not proved
 
 | Question | What there is instead |
 |:--|:--|
-| Are the results right, outside the four proved crates? | OpenSSL's own vectors, 3,964 of them |
+| Are the results right, outside the five proved crates? | OpenSSL's own vectors, 3,964 of them |
 | Can those other crates panic? A panic is defined behaviour | Nothing beyond the tests |
 | Does anything take the same time for every key? | Nothing is proved or measured. [This table](README.md#security) says what the source does. Removing CBC padding depends on the data |
 | Are keys erased after use? | They are not |

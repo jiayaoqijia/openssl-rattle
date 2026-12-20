@@ -1,13 +1,15 @@
 // Copyright 2026 The openssl-rattle Authors
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Hashes a message, derives a key, and proves something about the functions that do.
+//! Hashes a message, derives a key, encrypts a block, and proves something about the functions that do.
 
 ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
 ghost { from Rattle.hmac_sha2.specs use hmac };
 ghost { from Rattle.hkdf_sha2.specs use hkdf };
+ghost { from Rattle.aes_core.specs use encrypt };
 ghost { from text.TextBytes use bytes };
 
+use aes_core::{AES_KEY, AES_decrypt, AES_encrypt, AES_set_encrypt_key};
 use hkdf_sha2::HKDF_SHA256;
 use sha256::SHA256;
 
@@ -30,6 +32,26 @@ pub fn file_key(secret: &[u8], salt: &[u8]) -> [u8; 32]
     key
 }
 
+/// One block under AES-256. The contract names only FIPS 197's cipher.
+#[total]
+pub fn one_block(key: &[u8; 32], block: &[u8; 16]) -> [u8; 16]
+    ensures { result ≡ encrypt key.now block.now }
+{
+    let mut schedule = AES_KEY::new();
+    AES_set_encrypt_key(key, 256, &mut schedule);
+    AES_encrypt(block, &schedule)
+}
+
+/// Encrypts a block and decrypts it again, which always gives the same block.
+#[total]
+pub fn and_back(key: &[u8; 32], block: &[u8; 16]) -> [u8; 16]
+    ensures { result ≡ block.now }
+{
+    let mut schedule = AES_KEY::new();
+    AES_set_encrypt_key(key, 256, &mut schedule);
+    AES_decrypt(&AES_encrypt(block, &schedule), &schedule)
+}
+
 #[unconfined]
 fn main() {
     let digest = SHA256(b"abc");
@@ -40,4 +62,8 @@ fn main() {
     let key = file_key(b"a shared secret", b"salt");
     assert!(key != file_key(b"another secret", b"salt"));
     println!("each secret has its own key");
+    let block = *b"sixteen letters.";
+    assert!(one_block(&key, &block) != block);
+    assert!(and_back(&key, &block) == block);
+    println!("the block comes back");
 }

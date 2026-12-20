@@ -4,6 +4,7 @@ rattle_binary(
     name = "example",
     deps = [
         "@rattle//library/std",
+        "//crypto/aes_core:aes_core",
         "//crypto/hkdf_sha2:hkdf_sha2",
         "//crypto/hmac_sha2:hmac_sha2",
         "//crypto/sha256:sha256",
