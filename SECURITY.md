@@ -17,8 +17,9 @@ These count as security bugs:
 - A result that differs from OpenSSL's or from the standard's, for any input.
 - Undefined behaviour in a program that Rattle has verified, such as a read outside a buffer.
 - A contract of `crypto/sha256`, `crypto/sha512`, `crypto/sha3`, `crypto/hmac_sha2`, `crypto/hkdf_sha2`,
-  `crypto/aes_core`, `crypto/aes_ctr`, `crypto/ghash`, `crypto/aes_gcm`, `crypto/chacha`, `crypto/poly1305` or
-  `crypto/chacha20_poly1305` that is proved but doesn't say what its standard does, or a proof that rests on an axiom.
+  `crypto/aes_core`, `crypto/aes_sixteen`, `crypto/aes_ctr`, `crypto/ghash`, `crypto/aes_gcm`, `crypto/chacha`,
+  `crypto/poly1305` or `crypto/chacha20_poly1305` that is proved but doesn't say what its standard does, or a proof that
+  rests on an axiom.
 - A branch or a memory access that depends on a key, in code whose C original has none.
 
 These are known, so they need no report: the proofs say nothing about timing, removing CBC padding takes a time that

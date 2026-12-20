@@ -6,7 +6,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
 from native.Bits use two-pow-pos
-from native.List use get_elem?, length, length-append, replicate, take
+from native.List use drop, get_elem?, length, length-append, replicate, take
 from native.Nat use
     add-mul, add-mul-div_left, div-div-eq-div-mul, div-eq_of_lt, mul-add-div_right, mul-le-mul_right, mul_assoc,
     mul_left_comm, pow-add
@@ -29,6 +29,11 @@ small-front n l small = record { each = each n l small.each }
     each (suc n) [] p i x is = absurd (none-ne-some x is)
     each (suc n) (y ∷ l) p zero x is = p 0 x is
     each (suc n) (y ∷ l) p (suc i) x is = each n l (λ m. p (suc m)) i x is
+
+pub small-back : (n : ℕ) (l : List ℕ) → Small l → Small (drop n l)
+small-back zero l small = small
+small-back (suc n) [] small = small
+small-back (suc n) (x ∷ l) small = small-back n l (rest small)
 
 pub small-both : (a b : List ℕ) → Small a → Small b → Small (a ++ b)
 small-both a b p q = record { each = each a p.each }

@@ -8,8 +8,9 @@
 //! `specs/Nist.antt` is the standard, in AnTT. Nothing here panics, and everything ends.
 //!
 //! **Never use an IV twice with the same key.** Whoever sees two such messages learns the XOR of their texts, and can
-//! work out how to forge tags for that key. Nothing here checks that. An IV of 12 bytes that counts the messages of a key is safe.
-//! IVs that are drawn at random can repeat, so the standard allows at most 2^32 messages per key with them.
+//! work out how to forge tags for that key. Nothing here checks that. An IV of 12 bytes that counts the messages of a
+//! key is safe. IVs that are drawn at random can repeat, so the standard allows at most 2^32 messages per key with
+//! them.
 //!
 //! No place in memory and no branch in this source depends on a key or on a text, except on whether the tag is right.
 //! Nothing is proved or measured about timing, and a compiler may add such branches.
@@ -26,13 +27,14 @@ ghost { from std.Option use none, some };
 use aes_core::AES_KEY;
 use aes_core::AES_encrypt;
 use aes_core::AES_set_encrypt_key;
+use aes_sixteen::AES_PLANES;
 use ghash::GHASH_KEY;
 use ghash::GHASH_init;
 
 /// An AES key, ready for use.
 #[derive(Clone, Copy)]
 pub struct AES_GCM_KEY {
-    pub aes: AES_KEY,
+    pub aes: AES_PLANES,
     pub ghash: GHASH_KEY,
 }
 
@@ -62,7 +64,7 @@ impl AES_GCM_KEY {
         let mut aes = AES_KEY::new();
         AES_set_encrypt_key(key, 8 * key.len(), &mut aes);
         let subkey = AES_encrypt(&[0; 16], &aes);
-        Some(AES_GCM_KEY { aes: aes, ghash: GHASH_init(&subkey) })
+        Some(AES_GCM_KEY { aes: AES_PLANES::new(&aes), ghash: GHASH_init(&subkey) })
     }
 }
 
@@ -85,8 +87,9 @@ pub fn AES_GCM_seal(key: &AES_GCM_KEY, iv: &[u8], aad: &[u8], text: &mut [u8]) -
         return Err(AES_GCM_ERROR::Length);
     }
     let j0 = tag::pre_counter(key, iv);
-    blocks::gctr(text, &key.aes, &blocks::inc32(&j0));
-    Ok(tag::tag(key, &j0, aad, text))
+    let first = blocks::stream(&key.aes, &j0);
+    blocks::crypt(text, &key.aes, &j0, &first);
+    Ok(tag::tag(key, aad, text, &first))
 }
 
 /// Checks `tag`, and then decrypts `text` in place. On an error the text stays as it was: it is never decrypted if the
@@ -119,9 +122,10 @@ pub fn AES_GCM_open(
         return Err(AES_GCM_ERROR::Length);
     }
     let j0 = tag::pre_counter(key, iv);
-    if !tag::same(tag, &tag::tag(key, &j0, aad, text)) {
+    let first = blocks::stream(&key.aes, &j0);
+    if !tag::same(tag, &tag::tag(key, aad, text, &first)) {
         return Err(AES_GCM_ERROR::Tag);
     }
-    blocks::gctr(text, &key.aes, &blocks::inc32(&j0));
+    blocks::crypt(text, &key.aes, &j0, &first);
     Ok(())
 }

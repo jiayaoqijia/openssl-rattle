@@ -1,113 +1,162 @@
 -- Copyright 2026 The openssl-rattle Authors
 -- SPDX-License-Identifier: GPL-3.0-only
 
+-- The answers to the goals that the default tactic leaves. `Blocks` has the lemmas that they cite.
+
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Blocks
 
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use bit_xor, suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes_core.specs.Fips use encrypt, sum
 from Rattle.aes_ctr.crate.needs use
-    AES_ctr128_encrypt-loop-i-init-goal, AES_ctr128_encrypt-loop-i-preserved-goal, AES_ctr128_encrypt-returns-goal,
-    add_block-loop-j-init-goal, add_block-loop-j-preserved-goal, add_block-returns-goal
-from Rattle.aes_ctr.crate.proofs.Blocks use finished, mixed, next, one-more
+    AES_ctr128_encrypt_planes-loop-i-init-goal, AES_ctr128_encrypt_planes-loop-i-preserved-goal,
+    AES_ctr128_encrypt_planes-returns-goal, add-loop-i-init-goal, add-loop-i-preserved-goal,
+    add-loop-j-preserved-goal, add-returns-goal, counters-loop-j-preserved-goal
+from Rattle.aes_ctr.crate.proofs.Blocks use
+    finished, mixed, mixed-all, mixed-part, mixed-step, next, next-counter
 from Rattle.aes_ctr.specs.Nist use blocks, counter
+from Rattle.aes_sixteen.specs.Lemmas.Chunks use written
 from Rattle.core.specs.Lemmas.Auto use auto
-
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
-from native.List use drop, drop-drop, length, length-take_of_le, take, take-append-drop
-from std.List use List, ◌++◌
-from std.Logic use inl, inr
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from native.List use drop, get_elem?, length, set, take
+from std.List use List, zip_with, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (auto)
 
-pub add_block-loop-j-init {𝓁} : add_block-loop-j-init-goal {𝓁}
+-- ---- Adding the key stream
+
+pub add-loop-i-init {𝓁} : add-loop-i-init-goal {𝓁}
 unfolding sum
-add_block-loop-j-init known = (omega, sym (take-append-drop known.args.at known.args.text.old))
+add-loop-i-init known = (omega, refl)
 
-pub add_block-loop-j-preserved {𝓁} : add_block-loop-j-preserved-goal {𝓁}
-add_block-loop-j-preserved known =
-    let at : ℕ = known.args.at in
-    let old : List ℕ = known.args.text.old in
+pub add-loop-i-preserved {𝓁} : add-loop-i-preserved-goal {𝓁}
+add-loop-i-preserved known =
+    let l : List ℕ = known.args.text.old in
     let k : List ℕ = known.args.stream.now in
-    let before : _ × _ = known.loop-j.invariant in
-    let next : suc known.loop-j.j ≡ known.j.result = omega known.j.is in
-      (omega (known.j.is, known.loop-j-test.is),
-        one-more (take at old) (drop at old) k known.loop-j.text at known.loop-j.j known.element-text.value
-          known.element-stream.value (length-take_of_le at old (omega known.requires.1)) before.1 known.element-text.is
-          known.element-stream.is
-        ∙ ap (λ j. take at old ++ mixed (drop at old) k j) next)
+    let at : ℕ = 32 * known.loop-i.i in
+    let up : at + 32 ≡ 32 * known.i.result = omega known.i.is in
+    let in_l : at + 32 ≤ length l = omega (known.loop-i-test.is, known.len-len.ensures.value) in
+    let chunk : known.chunk_at_mut-chunk.result.new ≡ _ =
+      known.end-chunk
+      ∙ known.to_array-chunk.ensures.value
+      ∙ known.bitxor.ensures.value
+      ∙ ap₂ (zip_with bit_xor) (known.from_array.ensures.value ∙ known.chunk_at_mut-chunk.ensures.before)
+          (known.from_array-2.ensures.value ∙ known.copy_chunk_at.ensures.value) in
+      (omega (known.i.is, known.loop-i-test.is),
+        known.chunk_at_mut-chunk.ensures.after (ap length known.end-chunk ∙ known.to_array-chunk.range-length)
+        ∙ ap (λ c. take at known.loop-i.text ++ c ++ drop (at + 32) known.loop-i.text) chunk
+        ∙ ap
+            (λ t. take at t ++ zip_with bit_xor (take 32 (drop at t)) (take 32 (drop at k)) ++ drop (at + 32) t)
+            known.loop-i.invariant.1
+        ∙ mixed-part l k at 32 (at + 32) refl in_l (omega (in_l, known.requires))
+        ∙ ap (mixed l k) up)
 
-pub add_block-returns {𝓁} : add_block-returns-goal {𝓁}
-add_block-returns known =
-    let at : ℕ = known.args.at in
-    let n : ℕ = known.args.n in
-    let old : List ℕ = known.args.text.old in
+pub add-loop-j-preserved {𝓁} : add-loop-j-preserved-goal {𝓁}
+add-loop-j-preserved known =
+    let l : List ℕ = known.args.text.old in
     let k : List ℕ = known.args.stream.now in
-    let before : _ × _ = known.loop-j.invariant in
-    let all : known.loop-j.j ≡ n = omega (before.0, known.loop-j-test.is) in
-      known.end-text
-      ∙ before.1
-      ∙ ap (λ j. take at old ++ mixed (drop at old) k j) all
-      ∙ ap (λ r. take at old ++ (sum (take n (drop at old)) k ++ r)) (drop-drop n at old)
+    let j : ℕ = known.loop-j.j in
+    let old : _ × _ = known.loop-j.invariant in
+    let up : suc j ≡ known.j-2.result = omega known.j-2.is in
+      (omega (known.j-2.is, known.loop-j-test.is),
+        ap (λ t. set t j (bit_xor known.element-text.value known.element-stream.value)) old.1
+        ∙ mixed-step l k j known.element-text.value known.element-stream.value
+            (ap (λ t. get_elem? t j) (sym old.1) ∙ known.element-text.is) known.element-stream.is
+        ∙ ap (mixed l k) up)
 
-pub AES_ctr128_encrypt-loop-i-init {𝓁} : AES_ctr128_encrypt-loop-i-init-goal {𝓁}
+pub add-returns {𝓁} : add-returns-goal {𝓁}
+add-returns known =
+    known.end-text
+    ∙ known.loop-j.invariant.1
+    ∙ mixed-all known.args.text.old known.args.stream.now known.loop-j.j
+        (omega (known.loop-j-test.is, known.len-len.ensures.value))
+
+-- ---- The counter blocks
+
+pub counters-loop-j-preserved {𝓁} : counters-loop-j-preserved-goal {𝓁}
+counters-loop-j-preserved known =
+    let out : List ℕ = known.loop-j.out in
+    let j : ℕ = known.loop-j.j in
+    let old : _ × _ × _ = known.loop-j.invariant in
+      (omega (known.j.is, known.loop-j-test.is), known.ranges-returned-out.out-length, λ q below.
+        written (λ q. big_endian 16 ((known.args.first + q) % 2 ^ 128)) out known.to_be_bytes-chunk_at_mut.result
+          (drop (16 * j + 16) out) known.borrow-as_mut_slice.new 16 j
+          (known.as_mut_slice.ensures.after
+          ∙ known.end-value-2
+          ∙ known.chunk_at_mut.ensures.after
+              (ap length known.end-value ∙ known.to_be_bytes-chunk_at_mut.range-length)
+          ∙ ap₂ (λ l p. take (16 * j) l ++ p ++ drop (16 * j + 16) l) known.as_mut_slice.ensures.before known.end-value)
+          known.to_be_bytes-chunk_at_mut.range-length (omega (old.1, known.loop-j-test.is)) (λ q less. omega less)
+          (known.to_be_bytes-chunk_at_mut.ensures.value ∙ ap (big_endian 16) known.wrapping_add.ensures.value) old.2 q
+          (omega (below, known.j.is)))
+
+-- ---- The whole text
+
+pub AES_ctr128_encrypt_planes-loop-i-init {𝓁} : AES_ctr128_encrypt_planes-loop-i-init-goal {𝓁}
 unfolding blocks
-AES_ctr128_encrypt-loop-i-init known =
-    let none_done : 0 ≡ 16 * 0 = omega in
-      (omega, refl, omega (known.from_be_bytes-counter.ensures.value.0, known.from_be_bytes-counter.range),
-        λ k holds. ap (λ d. drop d known.args.text.old) none_done)
+AES_ctr128_encrypt_planes-loop-i-init known =
+    (omega, refl, omega (known.from_be_bytes-counter.ensures.value.0, known.from_be_bytes-counter.range),
+      λ k holds. refl)
 
-pub AES_ctr128_encrypt-loop-i-preserved {𝓁} : AES_ctr128_encrypt-loop-i-preserved-goal {𝓁}
-AES_ctr128_encrypt-loop-i-preserved known =
+pub AES_ctr128_encrypt_planes-loop-i-preserved {𝓁} : AES_ctr128_encrypt_planes-loop-i-preserved-goal {𝓁}
+AES_ctr128_encrypt_planes-loop-i-preserved known =
     let old : List ℕ = known.args.text.old in
     let first : List ℕ = known.args.ivec.now in
+    let now : List ℕ = known.loop-i.text in
+    let new : List ℕ = known.borrow-split_at_mut.new in
+    let S : List ℕ = known.AES_encrypt16.result in
     let i : ℕ = known.loop-i.i in
+    let m : ℕ = known.if-left-lt256.n in
     let before : _ × _ × _ × _ = known.loop-i.invariant in
-    let more : 16 * i + 16 ≤ length old =
-      omega (known.loop-i-test.is, known.len.ensures.value, known.loop-i.text-keeps_length) in
-    let up : suc i ≡ known.i.result = omega known.i.is in
-      (omega (known.i.is, more), known.borrow-add_block.length ∙ known.loop-i.text-keeps_length,
-        omega (known.wrapping_add-counter.ensures.value, before.2, known.i.is),
+    let same : length now ≡ length old = known.loop-i.text-keeps_length in
+    let len : known.len-len.result ≡ length old = known.len-len.ensures.value in
+    let at : 256 * i ≡ 16 * (16 * i) = omega in
+    let up : 16 * i + 16 ≡ 16 * known.i.result = omega known.i.is in
+    let way : ((m ≡ 16 * 16) × (16 * (16 * i) + m ≤ length old))
+        ⊎ ((m ≤ 16 * 16) × (16 * (16 * i) + m ≡ length old)) =
+      elim known.if-left-lt256.branch [
+        | inl way ↦
+          inr (omega (way.n-is, way.if-left-lt256.is),
+            omega (way.n-is, known.left.is, known.loop-i-test.is, len))
+        | inr way ↦
+          inl (omega way.n-is, omega (way.n-is, way.if-left-lt256.is, known.left.is, known.loop-i-test.is, len))
+      ] in
+    let count : known.loop-i.counter ≡ (of_big_endian first + 16 * i) % 2 ^ 128 = before.2 in
+    let rest : known.split_at_mut.result.1.old ≡ drop (16 * (16 * i)) now =
+      known.split_at_mut.ensures.rest ∙ ap (λ n. drop n now) at in
+    let written : new ≡ take (16 * (16 * i)) now
+        ++ (sum (take m (drop (16 * (16 * i)) now)) S ++ drop m (drop (16 * (16 * i)) now)) =
+      known.split_at_mut.ensures.writes_back
+      ∙ ap₂ (λ a b. a ++ b)
+          (known.end-value-2.0 ∙ known.split_at_mut.ensures.front ∙ ap (λ n. take n now) at)
+          (known.end-value-2.1.0
+          ∙ known.split_at_mut-2.ensures.writes_back
+          ∙ ap₂ (λ a b. a ++ b)
+              (known.end-value.0
+              ∙ known.add.ensures.value
+              ∙ ap (λ x. sum x S) (known.split_at_mut-2.ensures.front ∙ ap (take m) rest))
+              (known.end-value.1.0 ∙ known.split_at_mut-2.ensures.rest ∙ ap (drop m) rest)) in
+      (omega (known.i.is, known.loop-i-test.is, len), known.borrow-split_at_mut.length ∙ same,
+        known.wrapping_add-counter.ensures.value
+        ∙ next-counter first known.loop-i.counter (16 * i) 16 count
+        ∙ ap (λ n. (of_big_endian first + n) % 2 ^ 128) up,
         λ k holds.
-          let stream : known.AES_encrypt-stream.result ≡ encrypt k (counter first i) =
-            known.AES_encrypt-stream.ensures.value k holds
-            ∙ ap (encrypt k) (known.to_be_bytes.ensures.value ∙ ap (big_endian 16) before.2) in
-          let at : 16 * i + 16 ≡ 16 * suc i = omega in
-            next (encrypt k) first old known.loop-i.text known.borrow-add_block.new known.AES_encrypt-stream.result i
-              16 (before.3 k holds) known.loop-i.text-keeps_length stream more (inl refl)
-              known.add_block.ensures.value
-            ∙ ap (λ d. blocks (encrypt k) first (suc i) 0 old ++ drop d old) at
-            ∙ ap (λ n. blocks (encrypt k) first n 0 old ++ drop (16 * n) old) up)
+          next (encrypt k) first old now new S (16 * i) 16 m (before.3 k holds) same
+            (omega (known.loop-i-test.is, len)) known.AES_encrypt16.range-length
+            (λ q below.
+              known.AES_encrypt16.ensures.value k holds q below
+              ∙ ap (encrypt k)
+                  (known.counters.ensures.value q below
+                  ∙ ap (big_endian 16) (next-counter first known.loop-i.counter (16 * i) q count)))
+            way written
+          ∙ ap (λ n. blocks (encrypt k) first n 0 old ++ drop (16 * n) old) up)
 
-pub AES_ctr128_encrypt-returns {𝓁} : AES_ctr128_encrypt-returns-goal {𝓁}
-AES_ctr128_encrypt-returns known k holds =
-    let old : List ℕ = known.args.text.old in
-    let first : List ℕ = known.args.ivec.now in
-    let i : ℕ = known.loop-i.i in
-    let m : ℕ = known.rest.result in
-    let before : _ × _ × _ × _ = known.loop-i.invariant in
-    let all : i ≡ length old / 16 =
-      omega (before.0, known.loop-i-test.is, known.len.ensures.value, known.loop-i.text-keeps_length) in
-    let left : m ≡ length old % 16 =
-      omega (known.rest.is, known.len-2.ensures.value, known.loop-i.text-keeps_length) in
-      known.end-text
-      ∙ elim known.if-rest-ne0.branch [
-          | inl way ↦
-            let stream : way.AES_encrypt-stream-then-rest-ne0.result ≡ encrypt k (counter first i) =
-              way.AES_encrypt-stream-then-rest-ne0.ensures.value k holds
-              ∙ ap (encrypt k) (way.to_be_bytes-then-rest-ne0.ensures.value ∙ ap (big_endian 16) before.2) in
-            let end : 16 * i + m ≡ length old = omega (all, left) in
-              way.text-is
-              ∙ finished (encrypt k) first old way.borrow-add_block-then-rest-ne0.new (suc i) (16 * i + m)
-                  (next (encrypt k) first old known.loop-i.text way.borrow-add_block-then-rest-ne0.new
-                    way.AES_encrypt-stream-then-rest-ne0.result i m (before.3 k holds) known.loop-i.text-keeps_length
-                    stream (omega end) (inr (omega left, end)) way.add_block-then-rest-ne0.ensures.value)
-                  (omega end) (omega (all, left, way.if-rest-ne0.is))
-          | inr way ↦
-            way.text-is
-            ∙ finished (encrypt k) first old known.loop-i.text i (16 * i) (before.3 k holds)
-                (omega (all, left, way.if-rest-ne0.is)) (omega (all, left, way.if-rest-ne0.is))
-        ]
+pub AES_ctr128_encrypt_planes-returns {𝓁} : AES_ctr128_encrypt_planes-returns-goal {𝓁}
+AES_ctr128_encrypt_planes-returns known k holds =
+    known.end-text
+    ∙ finished (encrypt k) known.args.ivec.now known.args.text.old known.loop-i.text (16 * known.loop-i.i)
+        (known.loop-i.invariant.3 k holds) (omega (known.loop-i-test.is, known.len-len.ensures.value))

@@ -6,6 +6,7 @@
 from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aes_core.crate.proofs.Bytes use and_of, bit_of-byte, byte-and, byte-small, or_of
 from Rattle.aes_core.specs.Internal use byte, bytes
+from Rattle.aes_core.specs.Lemmas.Keys use same8
 from native.Bits use
     bit_and-two-pow-sub-one, bit_and-zero, bit_or-zero, eq_of_test_bit-eq, test_bit, test_bit-mod-two-pow,
     test_bit-mul-two-pow, zero-bit_or, zero-test_bit
@@ -14,7 +15,7 @@ from native.Nat use div-div-eq-div-mul, mod-eq_of_lt, pow-add
 from std.Bool use cond, false, true, ◌&&◌
 from std.List use [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- A shift by t bytes to the right.
 pub byte-down : (t j x : ℕ) → byte j (x / 2 ^ (8 * t)) ≡ byte (j + t) x
@@ -68,12 +69,6 @@ byte-up n t j x fits = eq_of_test_bit-eq _ _ bit
 
 pub whole : (w j : ℕ) → bit_and (byte j w) 255 ≡ byte j w
 whole w j = bit_and-two-pow-sub-one 8 (byte j w) ∙ mod-eq_of_lt (byte-small j w)
-
-pub same8 : {a0 a1 a2 a3 a4 a5 a6 a7 b0 b1 b2 b3 b4 b5 b6 b7 : ℕ} →
-    a0 ≡ b0 → a1 ≡ b1 → a2 ≡ b2 → a3 ≡ b3 → a4 ≡ b4 → a5 ≡ b5 → a6 ≡ b6 → a7 ≡ b7 →
-    [ a0, a1, a2, a3, a4, a5, a6, a7 ] ≡ [ b0, b1, b2, b3, b4, b5, b6, b7 ]
-same8 p0 p1 p2 p3 p4 p5 p6 p7 =
-    ap₂ ◌∷◌ p0 (ap₂ ◌∷◌ p1 (ap₂ ◌∷◌ p2 (ap₂ ◌∷◌ p3 (ap₂ ◌∷◌ p4 (ap₂ ◌∷◌ p5 (ap₂ ◌∷◌ p6 (ap₂ ◌∷◌ p7 refl)))))))
 
 -- A masked word shifted by t bytes.
 

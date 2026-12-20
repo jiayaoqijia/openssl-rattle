@@ -203,12 +203,12 @@ fn guards(m: &Message, bit: usize) -> bool {
     ok
 }
 
-// Every length up to 300 bytes of the text, of the additional data and of the
+// Every length up to 600 bytes of the text, of the additional data and of the
 // IV, for each size of key.
 fn compare(r: &mut Report) {
     let sizes: [usize; 3] = [16, 24, 32];
     let mut n = 0;
-    while n <= 300 {
+    while n <= 600 {
         let mut ok = true;
         let mut s = 0;
         while s < 3 {
@@ -219,12 +219,12 @@ fn compare(r: &mut Report) {
                 aad: message(n * 7 % 50, 2000 + seed),
                 text: message(n, 3000 + seed),
             };
-            ok = ok && agree(&m) && guards(&m, n + 301 * s);
+            ok = ok && agree(&m) && guards(&m, n + 601 * s);
             m.aad = message(n, 4000 + seed);
             m.text = message(n * 11 % 50, 5000 + seed);
-            ok = ok && agree(&m) && guards(&m, n + 301 * s);
+            ok = ok && agree(&m) && guards(&m, n + 601 * s);
             m.iv = message(if n == 0 { 1 } else { n }, 6000 + seed);
-            ok = ok && agree(&m) && guards(&m, n + 301 * s);
+            ok = ok && agree(&m) && guards(&m, n + 601 * s);
             s += 1;
         }
         testutil::check(r, ok, n, "DIFFERS_FROM_PORT");
@@ -249,8 +249,9 @@ fn inverse(h: &[u8; 16]) -> [u8; 16] {
 }
 
 // The last 32 bits of the counter wrap around in the middle of the text, after
-// n + 1 blocks or so. For that, this works out the IV of 16 bytes whose first
-// counter block is a given one.
+// n + 1 blocks or so: among the 16 that are encrypted first, or later. For
+// that, this works out the IV of 16 bytes whose first counter block is a given
+// one.
 fn wraps(r: &mut Report) {
     let key = message(16, 99);
     let mut k = aes::aes_core::AES_KEY::new();
@@ -258,7 +259,7 @@ fn wraps(r: &mut Report) {
     let h = aes::aes_core::AES_encrypt(&[0u8; 16], &k);
     let back = inverse(&h);
     let mut n = 0;
-    while n < 12 {
+    while n < 40 {
         let mut want = modes::get_block(&message(16, 500 + n as u32), 0);
         want[12] = 255;
         want[13] = 255;
@@ -271,7 +272,7 @@ fn wraps(r: &mut Report) {
         let mut whole = copy(&iv);
         testutil::append(&mut whole, &testutil::zeros(15));
         whole.push(128);
-        let m = Message { key: copy(&key), iv: copy(&iv), aad: Vec::new(), text: message(150, 600 + n as u32) };
+        let m = Message { key: copy(&key), iv: copy(&iv), aad: Vec::new(), text: message(700, 600 + n as u32) };
         let ok = testutil::eq(&GHASH(&h, &whole), &want) && agree(&m);
         testutil::check(r, ok, n, "WRAPS_DIFFERENTLY");
         n += 1;

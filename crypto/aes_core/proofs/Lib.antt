@@ -42,12 +42,13 @@ from Rattle.aes_core.crate.proofs.Schedule use
     power-small, rotated, same4, sizes, temp-first, temp-middle, temp-other, turn, turn-next, turn-now, turn-same,
     turn-start, words-put
 from Rattle.aes_core.crate.proofs.State use
-    a-block, a-round, bytes-are, cipher-keys, each-byte, eight-of, inv-last-round, inv-mixed, inv-round, inv-shifted,
-    inv_cipher-keys, keyed, last-round, mixed, pair, read, shifted, stored
+    a-block, a-round, cipher-keys, each-byte, eight-of, inv-last-round, inv-mixed, inv-round, inv-shifted,
+    inv_cipher-keys, keyed, last-round, mixed, read, shifted, stored
 from Rattle.aes_core.specs.Fips use
     add_round_key, cipher, inv_cipher, inv_rounds, inv_sbox, key_expansion, power, rot_word, rounds, sbox, schedule,
     sub_bytes, sum, temp, xtimes
 from Rattle.aes_core.specs.Internal use byte, bytes, bytes4, invert, linear, mul2, mul4, rot1, swap, twice2, words
+from Rattle.aes_core.specs.Lemmas.Keys use bytes-are, pair
 from Rattle.core.specs.Lemmas.Auto use auto
 from native.List use get_or, get_or-set_same, length, set, take
 from std.List use List, [], map, ◌++◌, ◌∷◌

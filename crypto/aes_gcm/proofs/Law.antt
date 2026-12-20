@@ -5,17 +5,16 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.aes_core.specs.Fips use Nr, cipher, encrypt, round_key, schedule, shift_rows, sum
-from Rattle.aes_core.specs.Internal use words
 from Rattle.aes_gcm.specs.Nist use gctr, gctr_blocks, inc32
+from Rattle.aes_sixteen.specs.Layout use HoldsPlanes, Planes
 from Rattle.ghash.specs.Nist use blocks
 from native.Bits use bit_xor_cancel_right
 from native.List use
-    drop, drop_left, drop_of_length-le, get_or, length, length-append, length-drop, length-take, length-take_of_le,
-    take, take-append-drop, take_left, take_of_length-le
+    drop, drop_left, drop_of_length-le, length, length-append, length-drop, length-take, take,
+    take-append-drop, take_left, take_of_length-le
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
-use Rattle.aes_core.specs.Internal as aes
 
 -- ---- A block cipher's output is as long as the block
 
@@ -25,32 +24,13 @@ sum-size [] k fits = refl
 sum-size (x ∷ s) [] fits = absurd (omega fits)
 sum-size (x ∷ s) (y ∷ k) fits = ap suc (sum-size s k (omega fits))
 
-word-size : (l : List ℕ) (i : ℕ) → i < 2 * length l → length (get_or (words l) i []) ≡ 4
-word-size [] i fits = absurd (omega fits)
-word-size (x ∷ l) zero fits = refl
-word-size (x ∷ l) (suc zero) fits = refl
-word-size (x ∷ l) (suc (suc i)) fits = word-size l i (omega fits)
-
-key-size : (l : List ℕ) (r : ℕ) → 4 * r + 4 ≤ 2 * length l → length (round_key (words l) r) ≡ 16
-key-size l r fits =
-    let w : ℕ → List ℕ = λ i. get_or (words l) i [] in
-    let first : List ℕ = w (4 * r) in
-    let second : List ℕ = w (4 * r + 1) in
-    let third : List ℕ = w (4 * r + 2) in
-    let fourth : List ℕ = w (4 * r + 3) in
-      omega
-        (length-append (first ++ second ++ third) fourth, length-append (first ++ second) third,
-          length-append first second, word-size l (4 * r) (omega fits), word-size l (4 * r + 1) (omega fits),
-          word-size l (4 * r + 2) (omega fits), word-size l (4 * r + 3) (omega fits))
-
-pub encrypt-size : (k rd_key : List ℕ) (rounds : ℕ) → aes.Holds k rd_key rounds → 2 * (rounds + 1) ≤ length rd_key →
+pub encrypt-size : (k : List ℕ) (keys : List Planes) (rounds : ℕ) → HoldsPlanes k keys rounds →
     (x : List ℕ) → length (encrypt k x) ≡ 16
 unfolding cipher shift_rows
-encrypt-size k rd_key rounds holds fits x =
-    let used : List ℕ = take (2 * (rounds + 1)) rd_key in
-    let there : length used ≡ 2 * (rounds + 1) = length-take_of_le (2 * (rounds + 1)) rd_key fits in
+encrypt-size k keys rounds holds x =
     let key : length (round_key (schedule k) (Nr k)) ≡ 16 =
-      ap length (sym (ap₂ round_key holds.keys holds.number)) ∙ key-size used rounds (omega there) in
+      ap (λ r. length (round_key (schedule k) r)) (sym holds.number_of)
+      ∙ ap length (sym (holds.planes_of rounds 0 0 omega omega omega)) in
       sum-size _ (round_key (schedule k) (Nr k)) (omega key)
 
 -- ---- Twice

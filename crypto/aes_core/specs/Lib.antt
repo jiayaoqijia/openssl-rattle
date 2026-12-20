@@ -6,5 +6,6 @@
 
 pub mod Fips
 pub mod Internal
+pub mod Lemmas
 pub from Fips use *
 pub from Internal use *

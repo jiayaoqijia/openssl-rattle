@@ -82,13 +82,13 @@ fn agree(key: &[u8], iv: &[u8], text: &[u8]) -> bool {
     done == 1 && same(&ctr(key, iv, text), &want) && same(&ctr(key, iv, &want), text)
 }
 
-// Every length up to 300 bytes, for each size of key, from a counter that is
+// Every length up to 600 bytes, for each size of key, from a counter that is
 // somewhere and from some whose last n bytes are all 255, so that the sum
 // carries over, for n = 16 past the end.
 fn compare(r: &mut Report) {
     let sizes: [usize; 3] = [16, 24, 32];
     let mut n = 0;
-    while n <= 300 {
+    while n <= 600 {
         let mut ok = true;
         let mut s = 0;
         while s < 3 {

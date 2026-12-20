@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "aes_sixteen_test",
+    deps = [
+        "@rattle//library/std",
+        "//crypto/aes:aes",
+        "//crypto/aes_core:aes_core",
+        "//crypto/aes_sixteen:aes_sixteen",
+        "//test/testutil:testutil",
+    ],
+)

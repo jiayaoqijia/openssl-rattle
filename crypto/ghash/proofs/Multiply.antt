@@ -117,5 +117,5 @@ pub none-yet : (X Y : ℕ) → 0 ≡ bit_xor (bit_xor (Z X Y 0) (Z X Y 64)) (Z X
 unfolding Z
 none-yet X Y = sym (ap (λ m. bit_xor m (Z X Y 64)) (zero-bit_xor (Z X Y 64)) ∙ bit_xor_self (Z X Y 64))
 
-pub all-done : (X Y : ℕ) → bit_xor (bit_xor (Z X Y 64) (Z X Y 64)) (Z X Y 128) ≡ Z X Y 128
-all-done X Y = ap (λ m. bit_xor m (Z X Y 128)) (bit_xor_self (Z X Y 64)) ∙ zero-bit_xor (Z X Y 128)
+pub all-steps : (X Y : ℕ) → bit_xor (bit_xor (Z X Y 64) (Z X Y 64)) (Z X Y 128) ≡ Z X Y 128
+all-steps X Y = ap (λ m. bit_xor m (Z X Y 128)) (bit_xor_self (Z X Y 64)) ∙ zero-bit_xor (Z X Y 128)
