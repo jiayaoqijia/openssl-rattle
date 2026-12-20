@@ -1,8 +1,8 @@
 // Copyright 2026 The openssl-rattle Authors
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Hashes a message, derives a key, encrypts a block and some messages, and proves something about the functions that do
-//! it.
+//! Hashes a message, derives a key, encrypts a block and some messages, and proves something about the functions that
+//! do it.
 
 ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
 ghost { from Rattle.sha3.specs use shake256 };
@@ -11,11 +11,14 @@ ghost { from Rattle.hkdf_sha2.specs use hkdf };
 ghost { from Rattle.aes_core.specs use encrypt };
 ghost { from Rattle.aes_ctr.specs use ctr };
 ghost { from Rattle.aes_gcm.specs use Supported, gcm_ae };
+ghost { from Rattle.chacha20_poly1305.specs use P_MAX, chacha20_aead_encrypt };
+ghost { from native.List use length };
 ghost { from text.TextBytes use bytes };
 
 use aes_core::{AES_KEY, AES_decrypt, AES_encrypt, AES_set_encrypt_key};
 use aes_ctr::AES_ctr128_encrypt;
 use aes_gcm::{AES_GCM_KEY, AES_GCM_open, AES_GCM_seal};
+use chacha20_poly1305::{ChaCha20_Poly1305_open, ChaCha20_Poly1305_seal};
 use hkdf_sha2::HKDF_SHA256;
 use sha256::SHA256;
 use sha3::{SHAKE256_Init, ossl_sha3_squeeze, ossl_sha3_update, sha3_pad_absorb};
@@ -113,6 +116,31 @@ pub fn open(text: &mut [u8], key: &[u8; 32], iv: &[u8; 12], aad: &[u8], tag: &[u
     }
 }
 
+/// Encrypts a note in place, and returns the tag for it and for `aad`. The contract names only the AEAD of RFC 8439.
+/// Never use an `iv` twice with the same key, since nothing here checks that.
+#[total]
+pub fn seal_note(text: &mut [u8], key: &[u8; 32], iv: &[u8; 12], aad: &[u8]) -> Option<[u8; 16]>
+    ensures {
+        length text.old ≤ P_MAX →
+          let (C, T) : List ℕ × List ℕ = chacha20_aead_encrypt key.now iv.now aad.now text.old in
+            (result ≡ Some T) × (text.new ≡ C)
+    }
+{
+    ChaCha20_Poly1305_seal(key, iv, aad, text).ok()
+}
+
+/// Decrypts a note in place if its tag is right, and otherwise leaves it as it was. What was sealed comes back.
+#[total]
+pub fn open_note(text: &mut [u8], key: &[u8; 32], iv: &[u8; 12], aad: &[u8], tag: &[u8; 16]) -> bool
+    ensures comes_back {
+        (P : List ℕ) → length P ≤ P_MAX → (text.old, tag.now) ≡ chacha20_aead_encrypt key.now iv.now aad.now P →
+          (result ≡ true) × (text.new ≡ P)
+    }
+    ensures stays { result ≡ false → text.new ≡ text.old }
+{
+    ChaCha20_Poly1305_open(key, iv, aad, text, tag).is_ok()
+}
+
 #[unconfined]
 fn main() {
     let digest = SHA256(b"abc");
@@ -144,5 +172,13 @@ fn main() {
         assert!(!open(&mut text, &key, &iv, b"a header", &tag));
         assert!(text != *b"a message that ends inside a block");
         println!("a changed message is refused");
+    }
+    let mut note = *b"a note";
+    if let Some(tag) = seal_note(&mut note, &theirs, &iv, b"page 1") {
+        assert!(!open_note(&mut note, &theirs, &iv, b"page 2", &tag));
+        assert!(note != *b"a note");
+        assert!(open_note(&mut note, &theirs, &iv, b"page 1", &tag));
+        assert!(note == *b"a note");
+        println!("and so is a note from another page");
     }
 }

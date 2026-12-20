@@ -41,5 +41,8 @@ if [ -z "$bin" ]; then
     run aes_ctr_test "$d/evpciph_aes_common.txt"
     run ghash_test
     run aes_gcm_test "$d/evpciph_aes_common.txt"
+    run chacha_test
+    run poly1305_test
+    run chacha20_poly1305_test
 fi
 exit $status

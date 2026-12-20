@@ -1,13 +1,13 @@
 ---
 name: openssl-rattle
-description: "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2, SHA-3, HMAC, HKDF, the AES block cipher, AES-CTR and AES-GCM proved against FIPS 180-4, FIPS 202, FIPS 198-1, RFC 5869, FIPS 197, NIST SP 800-38A and SP 800-38D. Use when Rattle code (.rt files) needs SHA-256, SHA-512, SHA-3, SHAKE, HMAC, HKDF, AES, AES-GCM or digests, or SHA-1, CMAC or PBKDF2, when porting code that calls libcrypto or uses the `sha2` or `sha3` crate, or when a proof has to say what a digest, a MAC, a derived key or an encrypted block is."
+description: "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, ChaCha20-Poly1305, MACs and key derivation to Rattle, with SHA-2, SHA-3, HMAC, HKDF, the AES block cipher, AES-CTR, AES-GCM and ChaCha20-Poly1305 proved against FIPS 180-4, FIPS 202, FIPS 198-1, RFC 5869, FIPS 197, NIST SP 800-38A, SP 800-38D and RFC 8439. Use when Rattle code (.rt files) needs SHA-256, SHA-512, SHA-3, SHAKE, HMAC, HKDF, AES, AES-GCM, ChaCha20, Poly1305 or digests, or SHA-1, CMAC or PBKDF2, when porting code that calls libcrypto or uses the `sha2` or `sha3` crate, or when a proof has to say what a digest, a MAC, a derived key or an encrypted block is."
 license: GPL-3.0-only
 ---
 
 # openssl-rattle
 
-Parts of OpenSSL's libcrypto in Rattle. SHA-2, HMAC and HKDF with it, SHA-3 and SHAKE, and AES on one block, in counter
-mode and in GCM are proved correct. The rest is only memory safe.
+Parts of OpenSSL's libcrypto in Rattle. SHA-2, HMAC and HKDF with it, SHA-3 and SHAKE, AES on one block, in counter mode
+and in GCM, and ChaCha20-Poly1305 are proved correct. The rest is only memory safe.
 
 ## Set up
 
@@ -43,16 +43,18 @@ library checks it.
 | AES on one block of 16 bytes | `@openssl_rattle//crypto/aes_core` | It computes what FIPS 197 defines, and never panics |
 | AES in counter mode | `@openssl_rattle//crypto/aes_ctr` | It computes what NIST SP 800-38A defines, and never panics |
 | AES-GCM for a whole message, with a tag of 16 bytes | `@openssl_rattle//crypto/aes_gcm` | It computes what NIST SP 800-38D defines, and never panics |
+| ChaCha20-Poly1305 for a whole message | `@openssl_rattle//crypto/chacha20_poly1305` | It computes what RFC 8439 defines, and never panics |
+| ChaCha20 or Poly1305 alone | `@openssl_rattle//crypto/chacha`, `@openssl_rattle//crypto/poly1305` | The same |
 | SHA-1, or any hash by name | `@openssl_rattle//crypto/evp/md` | Only that there is no undefined behaviour |
 | AES in its modes | `@openssl_rattle//crypto/evp/cipher` | The same as for hashes by name |
 | HMAC with another hash, CMAC | `@openssl_rattle//crypto/hmac`, `@openssl_rattle//crypto/cmac` | The same |
 | GMAC, KMAC | `@openssl_rattle//providers/implementations/macs` | The same |
 | HKDF with another hash, TLS 1.3's KDF, PBKDF2 | `@openssl_rattle//providers/implementations/kdfs` | The same |
 
-Tell the user which of these a claim rests on. Never say that another mode than CTR and GCM, anything from `crypto/evp`,
-HMAC from `crypto/hmac` or HKDF from `providers/implementations/kdfs` is proved correct: they are only tested, with
-OpenSSL's own vectors. Nobody has audited any of it, and nothing is proved about timing. So **don't use it to protect
-real data**, and say so if the user is about to.
+Tell the user which of these a claim rests on. Never say that another mode of AES than CTR and GCM, anything from
+`crypto/evp`, HMAC from `crypto/hmac` or HKDF from `providers/implementations/kdfs` is proved correct: they are only
+tested, with OpenSSL's own vectors. Nobody has audited any of it, and nothing is proved about timing. So **don't use it
+to protect real data**, and say so if the user is about to.
 
 ## Call it
 
@@ -136,6 +138,21 @@ that counts the messages of the key, and store the counter where a restart doesn
 rule. If `AES_GCM_open` returns an error, the buffer still holds the ciphertext. For messages in pieces or with shorter
 tags, take GCM from `crypto/evp/cipher`, and tell the user that it is tested and not proved.
 
+`chacha20_poly1305` works the same way without preparing a key, and needs no AES. The key has 32 bytes:
+
+```rattle
+use chacha20_poly1305::{ChaCha20_Poly1305_open, ChaCha20_Poly1305_seal};
+
+let mut text = *b"a message";
+if let Ok(tag) = ChaCha20_Poly1305_seal(&key, &iv, b"a header", &mut text) {
+    assert!(ChaCha20_Poly1305_open(&key, &iv, b"a header", &mut text, &tag).is_ok());
+}
+```
+
+The same rule holds: never let an IV repeat for a key. Both return `Err` for a text of more than 64 * (2^32 - 1) bytes.
+`Poly1305(key, data)` alone needs a new key for each message, so for a MAC take HMAC instead. `ChaCha20_ctr32` alone
+doesn't notice a changed message, and its caller has to prove that the block numbers stay below 2^32.
+
 The counter mode in `aes_ctr` is proved, and encrypts or decrypts a message in place. The 16 bytes of the counter block
 are one number, which goes up by 1 with each block:
 
@@ -174,6 +191,12 @@ such as `encrypt key`.
 In `Rattle.aes_gcm.specs`, `gcm_ae CIPH iv text aad` is the pair of the ciphertext and the tag, and
 `gcm_ad CIPH iv ciphertext aad tag` is `some` text or `none`. `Holds key gcm` says that an `AES_GCM_KEY` belongs to
 `key`, and `Supported iv text aad` that the standard allows these lengths. `Rattle.ghash.specs` has `ghash H X`.
+
+In `Rattle.chacha20_poly1305.specs`, `chacha20_aead_encrypt key nonce aad text` is the pair of the ciphertext and the
+tag, `chacha20_aead_decrypt key nonce aad ciphertext tag` is `some` text or `none`, and `P_MAX` is the longest text.
+`Rattle.chacha.specs` has `chacha20_encrypt key counter nonce text` and `chacha20_block key counter nonce`, and
+`Rattle.poly1305.specs` has `poly1305_mac key message`. For pieces, `Holds key message` says which message a `POLY1305`
+has taken so far.
 
 ```rattle
 ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
@@ -265,7 +288,22 @@ pub fn seal(text: &mut [u8], key: &[u8; 32], iv: &[u8; 12], aad: &[u8]) -> Optio
 ```
 
 `AES_GCM_open` has three clauses. `opened` follows `gcm_ad`, `refused` is for lengths that the standard doesn't support,
-and `undoes` says that what was sealed comes back.
+and `undoes` says that what was sealed comes back. `ChaCha20_Poly1305_open` has the same three:
+
+```rattle
+ghost { from Rattle.chacha20_poly1305.specs use P_MAX, chacha20_aead_encrypt };
+ghost { from native.List use length };
+
+pub fn open_note(text: &mut [u8], key: &[u8; 32], iv: &[u8; 12], aad: &[u8], tag: &[u8; 16]) -> bool
+    ensures comes_back {
+        (P : List ℕ) → length P ≤ P_MAX → (text.old, tag.now) ≡ chacha20_aead_encrypt key.now iv.now aad.now P →
+          (result ≡ true) × (text.new ≡ P)
+    }
+    ensures stays { result ≡ false → text.new ≡ text.old }
+{
+    ChaCha20_Poly1305_open(key, iv, aad, text, tag).is_ok()
+}
+```
 
 An `AES_KEY` that comes from a caller says nothing about its key. Let such a function require
 `Holds k key.now.rd_key key.now.rounds`, or keep the key beside it. `AES_decrypt` also has a clause `undoes`: the block

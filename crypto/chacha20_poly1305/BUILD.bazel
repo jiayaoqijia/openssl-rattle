@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "chacha20_poly1305",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "//crypto/chacha",
+        "//crypto/poly1305",
+    ],
+)

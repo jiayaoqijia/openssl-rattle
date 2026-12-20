@@ -7,9 +7,9 @@ has the details.
 
 ## What is proved
 
-**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the thirteen in
-`test` and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races
-between threads.
+**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the sixteen in `test`
+and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races between
+threads.
 
 - The proof covers a program with every crate below it, and with Rattle's standard library.
 - It reaches down to the x86-64 executable.
@@ -59,13 +59,27 @@ Three things are not in those contracts. An IV that is used twice with a key bre
 that. The contracts say what a tag is, and not that it can't be forged. And nothing says how long the comparison of two
 tags takes: the source reads all 16 bytes of both. No other mode is proved.
 
+**ChaCha20, Poly1305 and ChaCha20-Poly1305 compute what RFC 8439 defines**, for every key, every IV of 12 bytes and all
+additional data. The RFC as the proofs read it is in three files, for [sections 2.1 to
+2.4](crypto/chacha/specs/Rfc.antt), [section 2.5](crypto/poly1305/specs/Rfc.antt) and [sections 2.6 and
+2.8](crypto/chacha20_poly1305/specs/Rfc.antt). They never panic, and always end. `ChaCha20_ctr32` requires that the
+block numbers stay below 2^32, and a caller has to prove that. Poly1305 may get its message in many pieces of any
+length. The AEAD refuses a text of more than 64 * (2^32 - 1) bytes, and then changes nothing. `ChaCha20_Poly1305_open`
+returns the text if the tag is right. Otherwise it returns an error, and the buffer holds what it held before. Opening
+what was sealed gives the text back.
+
+The same things as for GCM are not in those contracts. An IV that is used twice with a key shows the XOR of the two
+texts, and lets others forge messages with that IV. A key of Poly1305 that is used for two messages lets others forge
+tags. Nothing checks either. The contracts say what a tag is, and not that it can't be forged, and nothing is said about
+timing.
+
 A program of yours that uses these crates needs its own build, and gets its own proof.
 
 ## What is not proved
 
 | Question | What there is instead |
 |:--|:--|
-| Are the results right, outside the nine proved crates? | OpenSSL's own vectors, 3,964 of them |
+| Are the results right, outside the twelve proved crates? | OpenSSL's own vectors, 3,964 of them |
 | Can those other crates panic? A panic is defined behaviour | Nothing beyond the tests |
 | Does anything take the same time for every key? | Nothing is proved or measured. [This table](README.md#security) says what the source does. Removing CBC padding depends on the data |
 | Are keys erased after use? | They are not |
