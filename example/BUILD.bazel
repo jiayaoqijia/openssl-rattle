@@ -6,6 +6,7 @@ rattle_binary(
         "@rattle//library/std",
         "//crypto/aes_core:aes_core",
         "//crypto/aes_ctr:aes_ctr",
+        "//crypto/aes_gcm:aes_gcm",
         "//crypto/hkdf_sha2:hkdf_sha2",
         "//crypto/hmac_sha2:hmac_sha2",
         "//crypto/sha256:sha256",

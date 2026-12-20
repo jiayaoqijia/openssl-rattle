@@ -1,0 +1,109 @@
+// Copyright The OpenSSL Project Authors. All Rights Reserved.
+// Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
+
+//! GHASH, proved to compute what NIST SP 800-38D defines.
+//!
+//! This does the work of crypto/modes/gcm128.c on the hash, but in another way. The standard multiplies by a key H with
+//! 128 values that depend on H alone. This code works them out once, and then reads all of them for every block, in the
+//! same order whatever the block is. `specs/Nist.antt` is the standard, in AnTT. Nothing here panics, and everything
+//! ends.
+//!
+//! No place in memory and no branch in this source depends on a key or on data. Nothing is proved or measured about
+//! timing, and a compiler may add such branches.
+//!
+//! GHASH is not a hash function to use by itself. It is a part of GCM.
+
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { from Prim.Native.Nat use ◌%◌, ◌-◌, ◌^◌, ◌≤◌ };
+ghost { from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian };
+ghost { from native.Bool use eqb };
+ghost { from native.List use length, replicate };
+ghost { from std.Bool use cond };
+ghost { from std.List use ◌++◌ };
+
+/// A key H, ready for use: H times x^0 to x^127, in the field of the standard.
+#[derive(Clone, Copy)]
+pub struct GHASH_KEY {
+    pub powers: [u128; 128],
+}
+
+/// Prepares the key `h`.
+pub fn GHASH_init(h: &[u8; 16]) -> GHASH_KEY
+    ensures { specs.Holds h.now result.powers }
+{
+    let mut powers = [0u128; 128];
+    let mut v = u128::from_be_bytes(*h);
+    let mut i: usize = 0;
+    while i < 128 {
+        powers[i] = v;
+        v = (v >> 1) ^ (0xe1000000000000000000000000000000 & mask((v % 2) as u64));
+        i += 1;
+    }
+    GHASH_KEY { powers: powers }
+}
+
+/// Goes on from `y` with `x`, and fills up its last block with zeros. Start with 0. The result is the standard's Y_m as
+/// a number, whose most significant byte is the first one.
+pub fn GHASH_update(key: &GHASH_KEY, y: u128, x: &[u8]) -> u128
+    ensures {
+        (H : List ℕ) → specs.Holds H key.now.powers →
+          result ≡ specs.chain (of_big_endian H) y (specs.blocks x.now) (specs.pad x.now)
+    }
+{
+    let mut sum = y;
+    let mut rest = x;
+    while rest.len() != 0 {
+        let n = if rest.len() < 16 { rest.len() } else { 16 };
+        let (block, after) = rest.split_at(n);
+        sum = multiply(sum ^ load(block), &key.powers);
+        rest = after;
+    }
+    sum
+}
+
+/// GHASH of `x`. The standard defines it for whole blocks only. Otherwise this fills up the last one with zeros.
+pub fn GHASH(h: &[u8; 16], x: &[u8]) -> [u8; 16]
+    ensures whole { length x.now % 16 ≡ 0 → result ≡ specs.ghash h.now x.now }
+    ensures padded { result ≡ specs.ghash h.now (specs.pad x.now) }
+{
+    let key = GHASH_init(h);
+    GHASH_update(&key, 0, x).to_be_bytes()
+}
+
+/// The product of the block `x` and the key.
+fn multiply(x: u128, powers: &[u128; 128]) -> u128
+    ensures { (H : List ℕ) → specs.Holds H powers.now → result ≡ specs.times x (of_big_endian H) }
+{
+    let left = (x >> 64) as u64;
+    let right = (x % 0x10000000000000000) as u64;
+    let mut z: u128 = 0;
+    let mut i: usize = 0;
+    while i < 64 {
+        z ^= (powers[i] & mask(left >> (63 - i))) ^ (powers[i + 64] & mask(right >> (63 - i)));
+        i += 1;
+    }
+    z
+}
+
+/// 128 ones if the lowest bit of `w` is 1, and otherwise 0.
+#[inline(always)]
+fn mask(w: u64) -> u128
+    ensures { result ≡ cond (eqb (w % 2) 0) 0 (2 ^ 128 - 1) }
+{
+    let half = 0u64.wrapping_sub(w & 1);
+    ((half as u128) << 64) | (half as u128)
+}
+
+/// A block of up to 16 bytes as a number, with zeros after it.
+#[inline(always)]
+fn load(block: &[u8]) -> u128
+    requires { length block.now ≤ 16 }
+    ensures { result ≡ of_big_endian (block.now ++ replicate (16 - length block.now) 0) }
+{
+    let mut whole = [0u8; 16];
+    whole.split_at_mut(block.len()).0.copy_from_slice(block);
+    u128::from_be_bytes(whole)
+}

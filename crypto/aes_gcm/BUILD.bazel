@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "aes_gcm",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "//crypto/aes_core",
+        "//crypto/aes_ctr",
+        "//crypto/ghash",
+    ],
+)

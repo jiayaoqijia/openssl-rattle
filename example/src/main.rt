@@ -1,17 +1,20 @@
 // Copyright 2026 The openssl-rattle Authors
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Hashes a message, derives a key, encrypts a block and a message, and proves something about the functions that do.
+//! Hashes a message, derives a key, encrypts a block and some messages, and proves something about the functions that do
+//! it.
 
 ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
 ghost { from Rattle.hmac_sha2.specs use hmac };
 ghost { from Rattle.hkdf_sha2.specs use hkdf };
 ghost { from Rattle.aes_core.specs use encrypt };
 ghost { from Rattle.aes_ctr.specs use ctr };
+ghost { from Rattle.aes_gcm.specs use Supported, gcm_ae };
 ghost { from text.TextBytes use bytes };
 
 use aes_core::{AES_KEY, AES_decrypt, AES_encrypt, AES_set_encrypt_key};
 use aes_ctr::AES_ctr128_encrypt;
+use aes_gcm::{AES_GCM_KEY, AES_GCM_open, AES_GCM_seal};
 use hkdf_sha2::HKDF_SHA256;
 use sha256::SHA256;
 
@@ -64,6 +67,35 @@ pub fn in_counter_mode(text: &mut [u8], key: &[u8; 32], counter: &[u8; 16])
     AES_ctr128_encrypt(text, &schedule, counter);
 }
 
+/// Encrypts a message in place, and returns the tag for it and for `aad`. The contract names only the GCM of NIST SP
+/// 800-38D. Never use an `iv` twice with the same key, since nothing here checks that.
+#[total]
+pub fn seal(text: &mut [u8], key: &[u8; 32], iv: &[u8; 12], aad: &[u8]) -> Option<[u8; 16]>
+    ensures {
+        Supported iv.now text.old aad.now →
+          let (C, T) : List ℕ × List ℕ = gcm_ae (encrypt key.now) iv.now text.old aad.now in
+            (result ≡ Some T) × (text.new ≡ C)
+    }
+{
+    let key = AES_GCM_KEY::new(key)?;
+    AES_GCM_seal(&key, iv, aad, text).ok()
+}
+
+/// Decrypts a message in place if its tag is right, and otherwise leaves it as it was. What was sealed comes back.
+#[total]
+pub fn open(text: &mut [u8], key: &[u8; 32], iv: &[u8; 12], aad: &[u8], tag: &[u8; 16]) -> bool
+    ensures comes_back {
+        (P : List ℕ) → Supported iv.now P aad.now → (text.old, tag.now) ≡ gcm_ae (encrypt key.now) iv.now P aad.now →
+          (result ≡ true) × (text.new ≡ P)
+    }
+    ensures stays { result ≡ false → text.new ≡ text.old }
+{
+    match AES_GCM_KEY::new(key) {
+        Some(key) => AES_GCM_open(&key, iv, aad, text, tag).is_ok(),
+        None => false,
+    }
+}
+
 #[unconfined]
 fn main() {
     let digest = SHA256(b"abc");
@@ -84,4 +116,13 @@ fn main() {
     in_counter_mode(&mut text, &key, &[0; 16]);
     assert!(text == *b"a message that ends inside a block");
     println!("and so does the message");
+    let iv = [1; 12];
+    if let Some(mut tag) = seal(&mut text, &key, &iv, b"a header") {
+        assert!(open(&mut text.clone(), &key, &iv, b"a header", &tag));
+        assert!(!open(&mut text.clone(), &key, &iv, b"another header", &tag));
+        tag[15] ^= 1;
+        assert!(!open(&mut text, &key, &iv, b"a header", &tag));
+        assert!(text != *b"a message that ends inside a block");
+        println!("a changed message is refused");
+    }
 }

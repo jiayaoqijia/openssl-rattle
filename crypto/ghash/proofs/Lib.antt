@@ -1,0 +1,159 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers to the goals that the default tactic leaves. The other files have the lemmas that they cite.
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Multiply
+pub mod Update
+pub mod Vectors
+
+from Prim.Native.Nat use bit_and, bit_xor, suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.ghash.crate.needs use
+    GHASH-returns-clause-whole-goal,
+    GHASH_init-loop-i-init-goal,
+    GHASH_init-loop-i-preserved-goal,
+    GHASH_update-loop-rest-preserved-goal,
+    GHASH_update-returns-goal,
+    load-returns-goal,
+    mask-returns-goal,
+    multiply-loop-i-init-goal,
+    multiply-loop-i-preserved-goal,
+    multiply-returns-goal
+from Rattle.ghash.crate.proofs.Multiply use all-done, filled, next-is, none-yet, round, twice
+from Rattle.ghash.crate.proofs.Update use ended, next
+from Rattle.ghash.specs.Lemmas.Chain use pad-whole
+from Rattle.ghash.specs.Nist use R, V, Z, blocks, chain, pad, times
+use Rattle.ghash.specs.Nist as nist
+from native.Bits use bit_and-two-pow-sub-one
+from native.List use
+    drop-replicate, get_elem?, length, length-set, length-take_of_le, replicate, take
+from std.List use List, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some, some-injective
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto)
+
+pub mask-returns {𝓁} : mask-returns-goal {𝓁}
+mask-returns known =
+    twice (known.args.w % 2) known.wrapping_sub-half.result omega
+      (known.wrapping_sub-half.ensures.value
+      ∙ ap (λ b. (2 ^ 64 - b) % 2 ^ 64) (bit_and-two-pow-sub-one 1 known.args.w))
+
+pub load-returns {𝓁} : load-returns-goal {𝓁}
+load-returns known =
+    known.from_be_bytes.ensures.value.0
+    ∙ ap of_big_endian
+        (known.split_at_mut.ensures.writes_back
+        ∙ ap₂ (λ a b. a ++ b) (known.end-value.0 ∙ known.copy_from_slice.ensures.value)
+            (known.end-value.1.0 ∙ known.split_at_mut.ensures.rest
+            ∙ drop-replicate known.len.result 16 0
+            ∙ ap (λ n. replicate (16 - n) 0) known.len.ensures.value))
+
+pub GHASH_init-loop-i-init {𝓁} : GHASH_init-loop-i-init-goal {𝓁}
+unfolding V replicate
+GHASH_init-loop-i-init known =
+    (omega, known.from_be_bytes-v.ensures.value.0, refl, λ j before. absurd (omega before))
+
+pub GHASH_init-loop-i-preserved {𝓁} : GHASH_init-loop-i-preserved-goal {𝓁}
+unfolding V
+GHASH_init-loop-i-preserved known =
+    let H : ℕ = of_big_endian known.args.h.now in
+    let before : _ × _ × _ × _ = known.loop-i.invariant in
+    let up : suc known.loop-i.i ≡ known.i.result = omega known.i.is in
+      (omega (known.i.is, known.loop-i-test.is),
+        known.v.is
+        ∙ ap (λ m. bit_xor (known.loop-i.v / 2) (bit_and R m)) known.mask.ensures.value
+        ∙ next-is known.loop-i.v (known.loop-i.v % 2) omega
+        ∙ ap nist.next before.1
+        ∙ ap (V H) up,
+        length-set known.loop-i.powers known.loop-i.i known.loop-i.v ∙ before.2,
+        λ j below.
+          filled known.loop-i.powers known.loop-i.i known.loop-i.v (V H) (omega (known.loop-i-test.is, before.2))
+            before.1 before.3 j (omega (below, known.i.is)))
+
+pub multiply-loop-i-init {𝓁} : multiply-loop-i-init-goal {𝓁}
+multiply-loop-i-init known = (omega, λ H holds. none-yet known.args.x (of_big_endian H))
+
+pub multiply-loop-i-preserved {𝓁} : multiply-loop-i-preserved-goal {𝓁}
+multiply-loop-i-preserved known =
+    let X : ℕ = known.args.x in
+    let i : ℕ = known.loop-i.i in
+    let up : suc i ≡ known.i.result = omega known.i.is in
+    let left : known.left.result ≡ X / 2 ^ 64 % 2 ^ 64 = omega (known.left.is, known.left.range) in
+    let up64 : suc (64 + i) ≡ 64 + known.i.result = omega known.i.is in
+      (omega (known.i.is, known.loop-i-test.is),
+        λ H holds.
+          let Y : ℕ = of_big_endian H in
+          let v : known.element-powers.value ≡ V Y i =
+            some-injective _ _ (sym known.element-powers.is ∙ holds.each i (omega known.loop-i-test.is)) in
+          let u : known.element-powers-2.value ≡ V Y (64 + i) =
+            some-injective _ _
+              (sym known.element-powers-2.is
+              ∙ ap (get_elem? known.args.powers.now) {x = i + 64} {y = 64 + i} omega
+              ∙ holds.each (64 + i) (omega known.loop-i-test.is)) in
+            known.z.is
+            ∙ ap₂
+                (λ m n. bit_xor known.loop-i.z
+                  (bit_xor (bit_and known.element-powers.value m) (bit_and known.element-powers-2.value n)))
+                known.mask.ensures.value known.mask-2.ensures.value
+            ∙ round X Y i known.loop-i.z _ _ known.element-powers.value known.element-powers-2.value
+                known.loop-i-test.is (known.loop-i.invariant.1 H holds) (ap (λ w. w / 2 ^ (63 - i)) left)
+                (ap (λ w. w / 2 ^ (63 - i)) known.right.is) v known.ranges-powers.value u
+                known.ranges-powers-2.value
+            ∙ ap₂ (λ m n. bit_xor (bit_xor (Z X Y m) (Z X Y 64)) (Z X Y n)) up up64)
+
+pub multiply-returns {𝓁} : multiply-returns-goal {𝓁}
+multiply-returns known H holds =
+    let X : ℕ = known.args.x in
+    let Y : ℕ = of_big_endian H in
+    let all : known.loop-i.i ≡ 64 = omega (known.loop-i.invariant.0, known.loop-i-test.is) in
+      known.loop-i.invariant.1 H holds
+      ∙ ap (λ i. bit_xor (bit_xor (Z X Y i) (Z X Y 64)) (Z X Y (64 + i))) all
+      ∙ all-done X Y
+
+pub GHASH_update-loop-rest-preserved {𝓁} : GHASH_update-loop-rest-preserved-goal {𝓁}
+GHASH_update-loop-rest-preserved known H holds =
+    let h : ℕ = of_big_endian H in
+    let rest : List ℕ = known.loop-rest.rest.now in
+    let n : ℕ = known.if-len-lt16.n in
+    let first : List ℕ = known.split_at-block.result.0.now in
+    let cut : ((length rest < 16) × (n ≡ length rest)) ⊎ ((16 ≤ length rest) × (n ≡ 16)) =
+      elim known.if-len-lt16.branch [
+        | inl way ↦
+          inl (omega (way.if-len-lt16.is, known.len-2.ensures.value), way.n-is ∙ way.len-n.ensures.value)
+        | inr way ↦ inr (omega (way.if-len-lt16.is, known.len-2.ensures.value), way.n-is)
+      ] in
+    let size : length first ≡ n =
+      ap length known.split_at-block.ensures.front
+      ∙ length-take_of_le n rest (elim cut [ | inl short ↦ omega short.1 | inr long ↦ omega (long.0, long.1) ]) in
+    let block : known.load.result ≡ of_big_endian (take n rest ++ replicate (16 - n) 0) =
+      known.load.ensures.value
+      ∙ ap₂ (λ b m. of_big_endian (b ++ replicate (16 - m) 0)) known.split_at-block.ensures.front size in
+      ap₂ (λ s l. chain h s (blocks l) (pad l))
+        (known.multiply-sum.ensures.value H holds
+        ∙ ap (λ b. times (bit_xor known.loop-rest.sum b) h) block)
+        known.split_at-block.ensures.rest
+      ∙ next h known.loop-rest.sum rest n (λ none. known.loop-rest-test.is (known.len.ensures.value ∙ none)) cut
+      ∙ known.loop-rest.invariant H holds
+
+pub GHASH_update-returns {𝓁} : GHASH_update-returns-goal {𝓁}
+GHASH_update-returns known H holds =
+    let h : ℕ = of_big_endian H in
+    let none : length known.loop-rest.rest.now ≡ 0 = sym known.len.ensures.value ∙ known.loop-rest-test.is in
+      sym (ended h known.loop-rest.sum known.loop-rest.rest.now none) ∙ known.loop-rest.invariant H holds
+
+pub GHASH-returns-clause-whole {𝓁} : GHASH-returns-clause-whole-goal {𝓁}
+GHASH-returns-clause-whole known whole =
+    let X : List ℕ = known.args.x.now in
+    let H : List ℕ = known.args.h.now in
+    let count : blocks X ≡ length X / 16 = omega whole in
+      known.to_be_bytes.ensures.value
+      ∙ ap (big_endian 16)
+          (known.GHASH_update.ensures.value H known.GHASH_init-key.ensures.value
+          ∙ ap₂ (λ m x. chain (of_big_endian H) 0 m x) count (pad-whole X whole))
