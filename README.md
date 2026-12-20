@@ -424,7 +424,9 @@ Nobody has audited this code. If you think that you have found a security bug, p
 [SECURITY.md](SECURITY.md) says what counts as one. A contract that is proved but says the wrong thing does.
 
 **Nothing is proved about side channels.** This is what the source does. Nobody has measured it or checked the machine
-code, where a compiler can add a branch:
+code, where a compiler can add a branch. That goes for Rattle and also for Cargo: in
+[pqc-rattle](https://github.com/jiayaoqijia/pqc-rattle#timing), rustc added branches on secrets that the source didn't
+have.
 
 | Part | In the source, branches and memory accesses depend on |
 |:--|:--|
