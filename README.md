@@ -160,6 +160,21 @@ rattle_binary(
 
 ## What is proved
 
+```mermaid
+flowchart LR
+    src["<b>src</b><br/>code with contracts"] --> rattle["<b>rattle</b><br/>the compiler"]
+    specs["<b>specs</b><br/>the standard in AnTT"] --> rattle
+    rattle --> goals["proof goals"]
+    goals --> antt{"<b>AnTT</b><br/>the proof checker"}
+    proofs["<b>proofs</b><br/>answers to the goals"] --> antt
+    antt -- "each goal is proved" --> exe["x86-64 executable"]
+    antt -- "a goal is open" --> stop["no executable"]
+    classDef good fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
+    classDef bad fill:#ffe3e3,stroke:#c92a2a,color:#1b1b1b
+    class exe good
+    class stop bad
+```
+
 Rattle and its proof checker AnTT check each "proved" here on every build. "Tested" counts OpenSSL's own test cases
 that pass.
 
@@ -226,6 +241,18 @@ pub fn HKDF_SHA256(salt: &[u8], ikm: &[u8], info: &[u8], okm: &mut [u8]) -> i32
 Extract and Expand can also be called one at a time, with contracts of their own. The proof also checks that the
 definition gives the keys of the first and the third test case of the RFC.
 
+**Others did this too.** [martinshane/rattle-sha256](https://github.com/martinshane/rattle-sha256) is a SHA-256 in
+Rattle that is proved against its own statement of FIPS 180-4, also for messages in pieces. So is the one in
+[greglum/kurokeep-rattle](https://github.com/greglum/kurokeep-rattle/tree/d0c0b38b31634c7415a20875220d88fc6dbc8d2f/crates/sha256).
+[quantumkets385/rattle-sha256sum](https://github.com/quantumkets385/rattle-sha256sum) is a `sha256sum` that is proved
+memory safe, and tested for its digests.
+[apenugon/rattle-seeds](https://github.com/apenugon/rattle-seeds/tree/4e7ee0d92c29f66f9c19b4340a8e11a98b28b30d) has
+SHA-256, SHA-384, SHA-512, HMAC and HKDF among 42 small libraries. Its contracts define the steps of SHA-256, and
+promise the length of a whole digest, a MAC or an extracted key.
+[jsl/cascabel](https://github.com/jsl/cascabel/tree/f209459782627b522df3da12f477b44491cb7e34/crypto) has HMAC and HKDF
+too, whose contracts promise lengths. What this repository adds is OpenSSL's interface, and the rest of its symmetric
+cryptography.
+
 ### AES
 
 [`crypto/aes_core/specs/Fips.antt`](crypto/aes_core/specs/Fips.antt) is FIPS 197 in 194 lines with comments: the cipher,
@@ -263,33 +290,6 @@ Others have AES-128 in Rattle too, as part of larger programs:
 [jsl/cascabel](https://github.com/jsl/cascabel/tree/f209459782627b522df3da12f477b44491cb7e34/crypto/fernet) and
 [mikolalysenko/ratgnix](https://github.com/mikolalysenko/ratgnix/blob/174e10f0c1b44198c7ccabfff7a44dff4fb0f53b/crates/tls/src/aes.rt).
 When we looked on 2026-12-20, their AES had no contract that says what it computes.
-
-```mermaid
-flowchart LR
-    src["<b>src</b><br/>code with contracts"] --> rattle["<b>rattle</b><br/>the compiler"]
-    specs["<b>specs</b><br/>the standard in AnTT"] --> rattle
-    rattle --> goals["proof goals"]
-    goals --> antt{"<b>AnTT</b><br/>the proof checker"}
-    proofs["<b>proofs</b><br/>answers to the goals"] --> antt
-    antt -- "each goal is proved" --> exe["x86-64 executable"]
-    antt -- "a goal is open" --> stop["no executable"]
-    classDef good fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
-    classDef bad fill:#ffe3e3,stroke:#c92a2a,color:#1b1b1b
-    class exe good
-    class stop bad
-```
-
-**Others did this too.** [martinshane/rattle-sha256](https://github.com/martinshane/rattle-sha256) is a SHA-256 in
-Rattle that is proved against its own statement of FIPS 180-4, also for messages in pieces. So is the one in
-[greglum/kurokeep-rattle](https://github.com/greglum/kurokeep-rattle/tree/d0c0b38b31634c7415a20875220d88fc6dbc8d2f/crates/sha256).
-[quantumkets385/rattle-sha256sum](https://github.com/quantumkets385/rattle-sha256sum) is a `sha256sum` that is proved
-memory safe, and tested for its digests.
-[apenugon/rattle-seeds](https://github.com/apenugon/rattle-seeds/tree/4e7ee0d92c29f66f9c19b4340a8e11a98b28b30d) has
-SHA-256, SHA-384, SHA-512, HMAC and HKDF among 42 small libraries. Its contracts define the steps of SHA-256, and
-promise the length of a whole digest, a MAC or an extracted key.
-[jsl/cascabel](https://github.com/jsl/cascabel/tree/f209459782627b522df3da12f477b44491cb7e34/crypto) has HMAC and HKDF
-too, whose contracts promise lengths. What this repository adds is OpenSSL's interface, and the rest of its symmetric
-cryptography.
 
 ### Everything else
 
