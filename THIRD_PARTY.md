@@ -11,7 +11,7 @@ Copyright The OpenSSL Project Authors, under the [Apache License 2.0](licenses/o
 |:--|:--|
 | `crypto/sha`, `crypto/sha256/src`, `crypto/sha512/src` | `crypto/sha`, and `include/crypto/md32_common.h` |
 | `crypto/aes`, `crypto/aes_core/src` | `crypto/aes/aes_core.c`, the half for `OPENSSL_AES_CONST_TIME` |
-| `crypto/modes` | `crypto/modes` |
+| `crypto/modes`, `crypto/aes_ctr/src` | `crypto/modes` |
 | `crypto/cmac`, `crypto/hmac`, `crypto/hmac_sha2/src` | `crypto/cmac/cmac.c`, `crypto/hmac/hmac.c` |
 | `crypto/evp` | `crypto/evp`, and `providers/implementations/ciphers` |
 | `providers/implementations` | `providers/implementations/macs` and `providers/implementations/kdfs` |
@@ -38,7 +38,8 @@ The test vectors in `test/recipes/30-test_evp_data` are OpenSSL's files, unchang
 
 `crypto/aes_core/specs/Fips.antt` was written from [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final), and
 `crypto/aes_core/proofs/Constants.antt` has its table of the S-box and the examples of its appendix C. It is in the
-public domain in the United States too.
+public domain in the United States too, and so is [NIST SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), which
+`crypto/aes_ctr/specs/Nist.antt` was written from.
 
 ## Needed to build
 

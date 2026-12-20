@@ -7,7 +7,7 @@ has the details.
 
 ## What is proved
 
-**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the nine in `test`
+**Every program that Bazel builds here has no undefined behaviour, whatever its input.** Those are the ten in `test`
 and the one in `example`. None reads or writes out of bounds, uses freed or uninitialised memory, or races between
 threads.
 
@@ -34,8 +34,12 @@ contract holds for shorter ones too, and nothing checks that a key is long enoug
 **AES-128, AES-192 and AES-256 on one block compute what FIPS 197 defines**, in both directions, for every key and every
 block, and decryption gives back what encryption was given. [`Fips.antt`](crypto/aes_core/specs/Fips.antt) is the
 standard as the proof reads it. The contracts of `AES_encrypt` and `AES_decrypt` are about an expanded key that `Holds`
-a key, which `AES_set_encrypt_key` and `AES_set_decrypt_key` promise when they return 0. No mode of AES is proved: a
-block cipher alone doesn't hide equal blocks and doesn't detect changes.
+a key, which `AES_set_encrypt_key` and `AES_set_decrypt_key` promise when they return 0. A block cipher alone doesn't
+hide equal blocks and doesn't detect changes.
+
+**AES in counter mode computes what NIST SP 800-38A defines**, for every key, counter block and message, with the whole
+block as the counter. [`Nist.antt`](crypto/aes_ctr/specs/Nist.antt) is its section 6.5 and the counter of appendix B.1.
+Nothing checks that no counter block is used twice with a key, which the standard asks for. No other mode is proved.
 
 A program of yours that uses these crates needs its own build, and gets its own proof.
 
@@ -43,7 +47,7 @@ A program of yours that uses these crates needs its own build, and gets its own 
 
 | Question | What there is instead |
 |:--|:--|
-| Are the results right, outside the five proved crates? | OpenSSL's own vectors, 3,964 of them |
+| Are the results right, outside the six proved crates? | OpenSSL's own vectors, 3,964 of them |
 | Can those other crates panic? A panic is defined behaviour | Nothing beyond the tests |
 | Does anything take the same time for every key? | Nothing is proved or measured. [This table](README.md#security) says what the source does. Removing CBC padding depends on the data |
 | Are keys erased after use? | They are not |

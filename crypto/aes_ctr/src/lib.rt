@@ -1,0 +1,55 @@
+// Copyright The OpenSSL Project Authors. All Rights Reserved.
+// Licensed under the Apache License 2.0 (the "License").
+// Modified for Rattle in 2026. The changes are under GPL-3.0-only.
+
+//! AES in counter mode, proved to compute what NIST SP 800-38A defines.
+//!
+//! This follows crypto/modes/ctr128.c, for a whole message at once. `specs/Nist.antt` is the standard, in AnTT. Nothing
+//! here panics, and everything ends.
+
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { from native.List use drop, take };
+ghost { from Rattle.aes_core.specs use Holds, encrypt, sum };
+
+use aes_core::AES_KEY;
+use aes_core::AES_encrypt;
+
+/// Encrypts or decrypts `text` in place. `ivec` is the first counter block. It is one number of 128 bits, the
+/// most significant byte first, which goes up by 1 with each block.
+///
+/// Never use a counter block twice with the same key, in one message or in two: whoever sees both learns the sum of the
+/// texts. Nothing here checks that, and nothing detects a change of the text.
+pub fn AES_ctr128_encrypt(text: &mut [u8], key: &AES_KEY, ivec: &[u8; 16])
+    ensures {
+        (k : List ℕ) → Holds k key.now.rd_key key.now.rounds → text.new ≡ specs.ctr (encrypt k) ivec.now text.old
+    }
+{
+    let mut counter = u128::from_be_bytes(*ivec);
+    let mut i: usize = 0;
+    while i < text.len() / 16 {
+        let stream = AES_encrypt(&counter.to_be_bytes(), key);
+        add_block(text, 16 * i, 16, &stream);
+        counter = counter.wrapping_add(1);
+        i += 1;
+    }
+    let rest = text.len() % 16;
+    if rest != 0 {
+        let stream = AES_encrypt(&counter.to_be_bytes(), key);
+        add_block(text, 16 * i, rest, &stream);
+    }
+}
+
+/// Adds the first `n` bytes of `stream` to those of `text` from `at` on.
+#[inline(always)]
+fn add_block(text: &mut [u8], at: usize, n: usize, stream: &[u8; 16])
+    requires { (n ≤ 16) × (at + n ≤ length text.old) }
+    ensures { text.new ≡ take at text.old ++ (sum (take n (drop at text.old)) stream.now ++ drop (at + n) text.old) }
+{
+    let mut j: usize = 0;
+    while j < n {
+        text[at + j] ^= stream[j];
+        j += 1;
+    }
+}

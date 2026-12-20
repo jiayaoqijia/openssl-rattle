@@ -1,15 +1,17 @@
 // Copyright 2026 The openssl-rattle Authors
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Hashes a message, derives a key, encrypts a block, and proves something about the functions that do.
+//! Hashes a message, derives a key, encrypts a block and a message, and proves something about the functions that do.
 
 ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
 ghost { from Rattle.hmac_sha2.specs use hmac };
 ghost { from Rattle.hkdf_sha2.specs use hkdf };
 ghost { from Rattle.aes_core.specs use encrypt };
+ghost { from Rattle.aes_ctr.specs use ctr };
 ghost { from text.TextBytes use bytes };
 
 use aes_core::{AES_KEY, AES_decrypt, AES_encrypt, AES_set_encrypt_key};
+use aes_ctr::AES_ctr128_encrypt;
 use hkdf_sha2::HKDF_SHA256;
 use sha256::SHA256;
 
@@ -52,6 +54,16 @@ pub fn and_back(key: &[u8; 32], block: &[u8; 16]) -> [u8; 16]
     AES_decrypt(&AES_encrypt(block, &schedule), &schedule)
 }
 
+/// Encrypts or decrypts a message in place. The contract names only the counter mode of NIST SP 800-38A.
+#[total]
+pub fn in_counter_mode(text: &mut [u8], key: &[u8; 32], counter: &[u8; 16])
+    ensures { text.new ≡ ctr (encrypt key.now) counter.now text.old }
+{
+    let mut schedule = AES_KEY::new();
+    AES_set_encrypt_key(key, 256, &mut schedule);
+    AES_ctr128_encrypt(text, &schedule, counter);
+}
+
 #[unconfined]
 fn main() {
     let digest = SHA256(b"abc");
@@ -66,4 +78,10 @@ fn main() {
     assert!(one_block(&key, &block) != block);
     assert!(and_back(&key, &block) == block);
     println!("the block comes back");
+    let mut text = *b"a message that ends inside a block";
+    in_counter_mode(&mut text, &key, &[0; 16]);
+    assert!(text != *b"a message that ends inside a block");
+    in_counter_mode(&mut text, &key, &[0; 16]);
+    assert!(text == *b"a message that ends inside a block");
+    println!("and so does the message");
 }

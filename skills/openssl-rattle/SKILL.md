@@ -1,13 +1,13 @@
 ---
 name: openssl-rattle
-description: "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2, HMAC, HKDF and the AES block cipher proved against FIPS 180-4, FIPS 198-1, RFC 5869 and FIPS 197. Use when Rattle code (.rt files) needs SHA-256, SHA-512, HMAC, HKDF, AES or digests, or SHA-1, SHA-3, AES-GCM, CMAC or PBKDF2, when porting code that calls libcrypto or uses the `sha2` crate, or when a proof has to say what a digest, a MAC, a derived key or an encrypted block is."
+description: "Use openssl-rattle, a port of OpenSSL's hashes, AES modes, MACs and key derivation to Rattle, with SHA-2, HMAC, HKDF, the AES block cipher and AES-CTR proved against FIPS 180-4, FIPS 198-1, RFC 5869, FIPS 197 and NIST SP 800-38A. Use when Rattle code (.rt files) needs SHA-256, SHA-512, HMAC, HKDF, AES or digests, or SHA-1, SHA-3, AES-GCM, CMAC or PBKDF2, when porting code that calls libcrypto or uses the `sha2` crate, or when a proof has to say what a digest, a MAC, a derived key or an encrypted block is."
 license: GPL-3.0-only
 ---
 
 # openssl-rattle
 
-Parts of OpenSSL's libcrypto in Rattle. SHA-2, HMAC and HKDF with it, and AES on one block are proved correct. The rest
-is only memory safe.
+Parts of OpenSSL's libcrypto in Rattle. SHA-2, HMAC and HKDF with it, and AES on one block and in counter mode are
+proved correct. The rest is only memory safe.
 
 ## Set up
 
@@ -40,16 +40,17 @@ library checks it.
 | HMAC with SHA-224, SHA-256, SHA-384 or SHA-512 | `@openssl_rattle//crypto/hmac_sha2` | It computes what FIPS 198-1 defines, and never panics |
 | HKDF with SHA-224, SHA-256, SHA-384 or SHA-512 | `@openssl_rattle//crypto/hkdf_sha2` | It computes what RFC 5869 defines, and never panics |
 | AES on one block of 16 bytes | `@openssl_rattle//crypto/aes_core` | It computes what FIPS 197 defines, and never panics |
+| AES in counter mode | `@openssl_rattle//crypto/aes_ctr` | It computes what NIST SP 800-38A defines, and never panics |
 | Other hashes | `@openssl_rattle//crypto/evp/md` | Only that there is no undefined behaviour |
 | AES in its modes | `@openssl_rattle//crypto/evp/cipher` | The same as for other hashes |
 | HMAC with another hash, CMAC | `@openssl_rattle//crypto/hmac`, `@openssl_rattle//crypto/cmac` | The same |
 | GMAC, KMAC | `@openssl_rattle//providers/implementations/macs` | The same |
 | HKDF with another hash, TLS 1.3's KDF, PBKDF2 | `@openssl_rattle//providers/implementations/kdfs` | The same |
 
-Tell the user which of these a claim rests on. Never say that AES-GCM or another mode of AES, HMAC from `crypto/hmac` or
-HKDF from `providers/implementations/kdfs` is proved correct: they are only tested, with OpenSSL's own vectors. Nobody
-has audited any of it, and nothing is proved about timing. So **don't use it to protect real data**, and say so if the
-user is about to.
+Tell the user which of these a claim rests on. Never say that AES-GCM or another mode than CTR, HMAC from `crypto/hmac`
+or HKDF from `providers/implementations/kdfs` is proved correct: they are only tested, with OpenSSL's own vectors.
+Nobody has audited any of it, and nothing is proved about timing. So **don't use it to protect real data**, and say so
+if the user is about to.
 
 ## Call it
 
@@ -94,6 +95,18 @@ assert!(AES_decrypt(&secret, &schedule) == *b"sixteen letters.");
 Don't encrypt a message by calling it on each block, which is ECB and shows which blocks are equal. For messages, take
 GCM from `crypto/evp/cipher`, and tell the user that the mode is tested and not proved.
 
+The counter mode in `aes_ctr` is proved, and encrypts or decrypts a message in place. The 16 bytes of the counter block
+are one number, which goes up by 1 with each block:
+
+```rattle
+use aes_ctr::AES_ctr128_encrypt;
+
+AES_ctr128_encrypt(&mut text, &schedule, &counter);
+```
+
+It hides a message only if no counter block is ever used twice with the same key, and it doesn't notice a changed
+message. Tell the user both, and add a MAC over the counter block and the encrypted text, with a key of its own.
+
 Two things work as in OpenSSL and are easy to get wrong. GCM writes decrypted data before it has checked the tag, so use
 none of it until `EVP_CipherFinal_ex` returns 1. And removing CBC padding takes a time that depends on the data, so
 authenticate the ciphertext before you decrypt it.
@@ -109,7 +122,8 @@ context has taken so far. `Rattle.sha512.specs` has the same for SHA-512 and its
 `hmac H B key text` is HMAC with the hash `H` on blocks of `B` bytes, and `HMAC_SHA256(key, data)` gives
 `result ≡ hmac sha256 64 key.now data.now`. In `Rattle.hkdf_sha2.specs`, `hkdf HMAC HashLen salt ikm info L` is the
 first `L` bytes of HKDF's output. In `Rattle.aes_core.specs`, `encrypt key block` and `decrypt key block` are FIPS
-197's, and `Holds key rd_key rounds` says that an `AES_KEY` is the expansion of `key`.
+197's, and `Holds key rd_key rounds` says that an `AES_KEY` is the expansion of `key`. In `Rattle.aes_ctr.specs`,
+`ctr CIPH counter text` is the counter mode with the block cipher `CIPH`, such as `encrypt key`.
 
 ```rattle
 ghost { from Rattle.sha256.specs use sha256 as fips_sha256 };
@@ -153,6 +167,18 @@ pub fn one_block(key: &[u8; 32], block: &[u8; 16]) -> [u8; 16]
     let mut schedule = AES_KEY::new();
     AES_set_encrypt_key(key, 256, &mut schedule);
     AES_encrypt(block, &schedule)
+}
+```
+
+```rattle
+ghost { from Rattle.aes_ctr.specs use ctr };
+
+pub fn in_counter_mode(text: &mut [u8], key: &[u8; 32], counter: &[u8; 16])
+    ensures { text.new ≡ ctr (encrypt key.now) counter.now text.old }
+{
+    let mut schedule = AES_KEY::new();
+    AES_set_encrypt_key(key, 256, &mut schedule);
+    AES_ctr128_encrypt(text, &schedule, counter);
 }
 ```
 
