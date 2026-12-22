@@ -1,0 +1,10 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+-- `with_lists` knows what `==` on arrays means.
+from Rattle.core.specs.Lemmas.Auto use auto, with_lists
+
+pub ruleset default_tactic = (auto, with_lists)

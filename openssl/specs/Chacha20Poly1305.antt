@@ -1,0 +1,5 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub from Rattle.chacha20_poly1305.specs use
+    P_MAX, chacha20_aead_decrypt, chacha20_aead_encrypt, mac_data, pad16, poly1305_key_gen, same, tag

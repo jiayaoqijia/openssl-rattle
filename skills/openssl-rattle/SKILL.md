@@ -33,6 +33,11 @@ library checks it.
 
 ## Choose the crate
 
+`@openssl_rattle//openssl` is one crate with all the rows below that compute what a standard defines, as modules:
+`use openssl::sha256::SHA256;`. `rattle-pkg add openssl` adds it to a project. Its contracts are those of the single
+crates, and a clause that names a definition imports it from there: `from Rattle.openssl.specs.Sha256 use sha256`. A proof
+that has to open a definition needs the single crate in `deps` too. Name only single crates to build less.
+
 | Need | Label in `deps` | What is proved |
 |:--|:--|:--|
 | SHA-256, SHA-224 | `@openssl_rattle//crypto/sha256` | It computes what FIPS 180-4 defines, and never panics |

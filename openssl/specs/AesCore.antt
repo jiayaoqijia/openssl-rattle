@@ -1,0 +1,9 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub from Rattle.aes_core.specs use
+    Block, Holds, Nk, Nr, add_round_key, affine_bit, at, bit, byte, bytes, bytes4, cipher, column, decrypt, encrypt,
+    from_bits, inv_cipher, inv_mix, inv_mix_columns, inv_rounds, inv_sbox, inv_shift_rows, inv_sub8, inv_sub_bytes,
+    inverse, invert, key_expansion, linear, mix, mix_columns, mul, mul2, mul4, place, power, rcon, rep, rot1,
+    rot_word, round_key, rounds, row, sbox, sboxes, schedule, shift_rows, state, sub8, sub_bytes, sum, swap, temp,
+    times, twice2, word, words, xtimes

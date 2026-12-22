@@ -1,0 +1,8 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub from Rattle.sha3.specs use
+    Absorbs, Domain, Squeezes, absorb, absorbed, block, chi, complement, iota, keccak, keccak_f, lane, lanes,
+    of_bytes, offsets, pack, pad10*1, padded, padding, parity, paste, pi, plane, rate, rho, rotl, round,
+    round_constants, rounds, sha3_224, sha3_256, sha3_384, sha3_512, shake128, shake256, squeeze, theta, to_bytes,
+    turns, xor

@@ -150,7 +150,13 @@ sh test/run.sh target/release
 
 ### In your own project
 
-Add both modules to your `MODULE.bazel`, with the paths of your checkouts:
+With [`rattle-pkg`](https://github.com/alt-research/awesome-rattle/tree/master/tools), the package manager for Rattle:
+
+```bash
+rattle-pkg add openssl
+```
+
+Or by hand: add both modules to your `MODULE.bazel`, with the paths of your checkouts:
 
 ```starlark
 bazel_dep(name = "rattle")
@@ -160,7 +166,7 @@ bazel_dep(name = "openssl_rattle")
 local_path_override(module_name = "openssl_rattle", path = "../openssl-rattle")
 ```
 
-and depend on the library in your `BUILD.bazel`:
+Then depend on the library in your `BUILD.bazel`:
 
 ```starlark
 load("@rattle//bazel:rules.bzl", "rattle_binary")
@@ -169,10 +175,15 @@ rattle_binary(
     name = "app",
     deps = [
         "@rattle//library/std",
-        "@openssl_rattle//crypto/sha256",
+        "@openssl_rattle//openssl",
     ],
 )
 ```
+
+The crate `openssl` holds everything here that is proved to compute what its standard defines, as modules such as
+`openssl::sha256` and `openssl::aes_gcm`. Contracts import the definitions from it as well, as in
+`from Rattle.openssl.specs.Sha256 use sha256`. To build less, name single crates instead, such as
+`@openssl_rattle//crypto/sha256`. The parts that are only memory safe aren't in `openssl`, and have to be named one by one.
 
 ## What is proved
 
@@ -651,6 +662,7 @@ Green is proved against the standard, and blue is proved to have no undefined be
 |:--|:--|
 | [`crypto`](crypto), [`providers`](providers) | The port, in OpenSSL's folders |
 | [`crypto/sha256`](crypto/sha256), [`crypto/sha512`](crypto/sha512), [`crypto/sha3`](crypto/sha3), [`crypto/hmac_sha2`](crypto/hmac_sha2), [`crypto/hkdf_sha2`](crypto/hkdf_sha2), [`crypto/aes_core`](crypto/aes_core), [`crypto/aes_sixteen`](crypto/aes_sixteen), [`crypto/aes_ctr`](crypto/aes_ctr), [`crypto/ghash`](crypto/ghash), [`crypto/aes_gcm`](crypto/aes_gcm), [`crypto/chacha`](crypto/chacha), [`crypto/poly1305`](crypto/poly1305), [`crypto/chacha20_poly1305`](crypto/chacha20_poly1305) | The proved crates, with their `specs` and `proofs` |
+| [`openssl`](openssl) | One crate with all of these that compute what a standard defines, for `rattle-pkg` and for projects that want one name |
 | [`test`](test) | The test programs, and OpenSSL's vectors in `test/recipes` |
 | [`example`](example) | A small program with a contract and its proof, to start from |
 | [`skills`](skills) | The [skill for AI models](#use-it-with-an-ai-model) |
@@ -680,6 +692,9 @@ with programs that Rattle has verified:
 | `chacha_test` | 651 | 0 | 0 |
 | `poly1305_test` | 102 | 0 | 0 |
 | `chacha20_poly1305_test` | 1,573 | 0 | 0 |
+
+`bazel run //test/openssl_test` uses each module of the crate `openssl`, and checks one published answer for the hashes,
+HMAC, HKDF and AES.
 
 A case is skipped if its algorithm isn't ported, or if it only applies to OpenSSL's FIPS provider. The last thirteen
 programs run the proved crates. Ten of them also compare these with the ports of the C code: the hashes for every length

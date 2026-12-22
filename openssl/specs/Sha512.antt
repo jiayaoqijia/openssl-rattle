@@ -1,0 +1,8 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub from Rattle.sha512.specs use
+    Holds, add, big_sigma0, big_sigma1, block, byte_at, bytes_of, ch, complement, compress, digest, expand, hash,
+    iv384, iv512, iv512_224, iv512_256, k512, last_size, length_block, maj, pad, padding, paste, rotr, round,
+    rounds, schedule, sha384, sha512, sha512_224, sha512_256, shr, small_sigma0, small_sigma1, sums, whole, word_at,
+    zeros
