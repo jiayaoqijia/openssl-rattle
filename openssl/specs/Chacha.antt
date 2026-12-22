@@ -1,0 +1,7 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub from Rattle.chacha.specs use
+    Rows, Sixteen, Words, add, add_words, block, block_words, chacha20_block, chacha20_encrypt, column,
+    double_round, double_rounds, eight, encrypt, half, key_byte, lane_of, quarter_round, rotate, row_bytes,
+    serialize, start, state_in, word, xor_at, xor_blocks, xor_front

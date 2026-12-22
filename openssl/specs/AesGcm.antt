@@ -1,0 +1,6 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub from Rattle.aes_gcm.specs use
+    Holds, KeySize, Stream, Supported, after, crypt, gcm_ad, gcm_ae, gctr, gctr_blocks, in_64, inc32, len,
+    pre_counter, same, subkey, tag, zeros

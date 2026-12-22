@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "openssl",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "//crypto/aes_core",
+        "//crypto/aes_ctr",
+        "//crypto/aes_gcm",
+        "//crypto/chacha",
+        "//crypto/chacha20_poly1305",
+        "//crypto/hkdf_sha2",
+        "//crypto/hmac_sha2",
+        "//crypto/poly1305",
+        "//crypto/sha256",
+        "//crypto/sha3",
+        "//crypto/sha512",
+    ],
+)

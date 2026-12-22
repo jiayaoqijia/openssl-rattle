@@ -1,0 +1,17 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The definitions that the contracts name, one module for each crate. A program that depends on `openssl` alone imports
+-- them from here, as in `from Rattle.openssl.specs.Sha256 use sha256`.
+
+pub mod AesCore
+pub mod AesCtr
+pub mod AesGcm
+pub mod Chacha
+pub mod Chacha20Poly1305
+pub mod HkdfSha2
+pub mod HmacSha2
+pub mod Poly1305
+pub mod Sha256
+pub mod Sha3
+pub mod Sha512

@@ -1,0 +1,5 @@
+-- Copyright 2026 The openssl-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+pub from Rattle.poly1305.specs use
+    Clamped, Holds, P, accumulate, blocks, clamp, key_r, key_s, number, paste, poly1305_mac, three, two

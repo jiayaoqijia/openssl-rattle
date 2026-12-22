@@ -1,0 +1,64 @@
+// Copyright 2026 The openssl-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The parts of this repository that are proved to compute what their standards define, under one name. Each module is
+//! the crate of the same name in `crypto/`, with the contracts that it has there.
+//!
+//! The parts that are only memory safe aren't here: `crypto/evp`, `crypto/hmac`, `crypto/cmac` and `providers`.
+
+#![targets("x86_64-linux")]
+
+/// AES on one block (FIPS 197).
+pub mod aes_core {
+    pub use ::aes_core::*;
+}
+
+/// AES in counter mode (NIST SP 800-38A).
+pub mod aes_ctr {
+    pub use ::aes_ctr::*;
+}
+
+/// AES-GCM (NIST SP 800-38D).
+pub mod aes_gcm {
+    pub use ::aes_gcm::*;
+}
+
+/// ChaCha20 (RFC 8439).
+pub mod chacha {
+    pub use ::chacha::*;
+}
+
+/// ChaCha20-Poly1305 (RFC 8439).
+pub mod chacha20_poly1305 {
+    pub use ::chacha20_poly1305::*;
+}
+
+/// HKDF with SHA-2 (RFC 5869).
+pub mod hkdf_sha2 {
+    pub use ::hkdf_sha2::*;
+}
+
+/// HMAC with SHA-2 (FIPS 198-1).
+pub mod hmac_sha2 {
+    pub use ::hmac_sha2::*;
+}
+
+/// Poly1305 (RFC 8439).
+pub mod poly1305 {
+    pub use ::poly1305::*;
+}
+
+/// SHA-224 and SHA-256 (FIPS 180-4).
+pub mod sha256 {
+    pub use ::sha256::*;
+}
+
+/// SHA-3 and SHAKE (FIPS 202).
+pub mod sha3 {
+    pub use ::sha3::*;
+}
+
+/// SHA-384, SHA-512 and its truncated forms (FIPS 180-4).
+pub mod sha512 {
+    pub use ::sha512::*;
+}
